@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DA·SYSTEM — Assembly · Democracy in Music</title>
     <meta property="og:title" content="Assembly · Democracy in Music">
     <meta property="og:description" content="Five layers, four variations each. Like an 18th-century dice game, but the audience votes instead of rolling dice.">
@@ -768,6 +768,9 @@
                 inset 0 0 0 1px rgba(0,0,0,0.12);
         }
         .trans-btn:disabled { opacity: 0.40; cursor: not-allowed; }
+        .trans-btn.resume { background: var(--bbg-green); color: #000; }
+        .trans-btn.resume .led { background: rgba(0,0,0,0.30); }
+        .pad:focus-visible { outline: 2px solid var(--bbg-cyan); outline-offset: 2px; }
         .trans-btn .led {
             position: absolute;
             top: 5px; right: 6px;
@@ -1170,7 +1173,7 @@
             <ol>
                 <li>Tap one of the four blocks to preview a variation; it starts playing immediately.</li>
                 <li>Try the others if you like; only your last tap counts as your standing vote.</li>
-                <li>Press <b>CAST VOTE</b> to commit. The tally module shows the crowd settling.</li>
+                <li>Press <b>CAST VOTE</b> to commit. The tally module shows the crowd settling. There are 24 voters including you. Each decides alone, and about one in five goes with the block you were previewing. A tie is settled by drawing lots.</li>
                 <li>The winning variation joins the score. Press <b>NEXT LAYER</b> to move on.</li>
                 <li>Work through rhythm, bass, chords, melody, and texture.</li>
             </ol>
@@ -1178,11 +1181,11 @@
             <h3>Controls</h3>
             <div class="ctrl"><span class="k">Pads</span><span>The four variations for the current layer. The highlighted pad is your standing choice.</span></div>
             <div class="ctrl"><span class="k">Cast Vote</span><span>Commits your vote and reveals the crowd's tally.</span></div>
-            <div class="ctrl"><span class="k">Stop</span><span>Pauses playback without losing progress.</span></div>
+            <div class="ctrl"><span class="k">Stop / Play</span><span>Stops the music without losing progress. The same button then plays it again, including the finished piece.</span></div>
             <div class="ctrl"><span class="k">Reset</span><span>Starts the round over from the rhythm layer.</span></div>
 
             <h3>What this demonstrates</h3>
-            <p>The other prototypes ask you to decide one thing at a time. Assembly stacks discrete decisions: rhythm first, then bass, chords, melody, texture, building the composition layer by layer. The piece you hear at the end is one of 4⁵ = 1,024 possible compositions, chosen by a sequence of small crowd-aggregated votes. Tempo is deliberately not a control here. It is a collective decision baked into the system rather than an individual override.</p>
+            <p>The other prototypes ask you to decide one thing at a time. Assembly stacks discrete decisions: rhythm first, then bass, chords, melody, texture, building the composition layer by layer. The piece you hear at the end is one of 4⁵ = 1,024 possible compositions, chosen by a sequence of small crowd-aggregated votes. Tempo is deliberately not a control here. It is fixed at 76 BPM, which makes it the one decision in this instrument that nobody votes on.</p>
         </div>
     </div>
 </div>
@@ -1364,6 +1367,7 @@
         C5:523.25, Eb5:622.25, G5:783.99
     };
     var BPM = 76, STEPS = 16, CROWD_SIZE = 24;
+    var FOLLOW_SHARE = 0.2;   // share of the crowd that votes for the block you previewed
 
     // ============== STATE ==============
     var currentLayer = 0;
@@ -1376,6 +1380,7 @@
     var revealAnim = 0;           // 0..1 reveal progress for tally
     var revealStartTs = 0;
     var revealDoneTs = 0;
+    var tieByLot = false;         // was the current layer's winner drawn by lot?
 
     // audio
     var audioCtx = null, masterGain = null, reverbSend = null, compressor = null, masterFilter = null;
@@ -1417,6 +1422,21 @@
     var layerLegend = document.getElementById('layerLegend');
 
     var startOverlay = document.getElementById('startOverlay');
+    // When embedded in the guide, the iframe is as tall as the whole prototype,
+    // so centre the power-on card in the part of the iframe that is on screen.
+    (function fitStartToFrame() {
+        if (window.self === window.top || !startOverlay || !window.IntersectionObserver) return;
+        var steps = [];
+        for (var i = 0; i <= 100; i++) steps.push(i / 100);
+        var io = new IntersectionObserver(function(entries) {
+            if (startOverlay.style.display === 'none') { io.disconnect(); return; }
+            var ir = entries[entries.length - 1].intersectionRect;
+            if (!(ir.bottom - ir.top > 0)) return;
+            startOverlay.style.paddingTop = ir.top + 'px';
+            startOverlay.style.paddingBottom = (window.innerHeight - ir.bottom) + 'px';
+        }, { threshold: steps });
+        io.observe(startOverlay);
+    })();
     var startBtn = document.getElementById('startBtn');
 
     // ============== UTIL ==============
@@ -1491,6 +1511,12 @@
                 '<div class="pad-name">' + name + '</div>' +
                 '<div class="pad-hint">tap</div>';
             pad.addEventListener('click', function() { handlePadTap(vi); });
+            pad.tabIndex = 0;
+            pad.setAttribute('role', 'button');
+            pad.setAttribute('aria-label', 'Preview ' + layer.name + ' variation ' + (vi + 1) + ', ' + name);
+            pad.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handlePadTap(vi); }
+            });
             padGrid.appendChild(pad);
         });
     }
@@ -1566,24 +1592,27 @@
         phase = 'counting';
         userChoices[currentLayer] = userChoice;
 
-        // simulate crowd
+        // simulate crowd: every voter decides independently. Each variation has
+        // some appeal of its own this round, and about one voter in five goes
+        // with the block they just heard you previewing.
         var votes = [0,0,0,0];
-        var favorite = Math.floor(Math.random() * 4);
+        var appeal = [], appealSum = 0;
+        for (var a = 0; a < 4; a++) { appeal[a] = 0.5 + Math.random(); appealSum += appeal[a]; }
         var total = CROWD_SIZE - 1; // user counts as +1 later
         for (var i = 0; i < total; i++) {
-            // bias toward favorite
-            var r = Math.random();
-            if (r < 0.45) votes[favorite]++;
-            else votes[Math.floor(Math.random() * 4)]++;
+            if (Math.random() < FOLLOW_SHARE) { votes[userChoice]++; continue; }
+            var r = Math.random() * appealSum, pick = 3;
+            for (var a = 0; a < 4; a++) { r -= appeal[a]; if (r <= 0) { pick = a; break; } }
+            votes[pick]++;
         }
         votes[userChoice]++;
         crowdVotes = votes;
 
-        // find winner
-        var maxV = 0, winIdx = 0;
-        for (var i = 0; i < 4; i++) {
-            if (votes[i] > maxV) { maxV = votes[i]; winIdx = i; }
-        }
+        // find winner; a tie is settled by drawing lots
+        var maxV = Math.max.apply(null, votes), tied = [];
+        for (var i = 0; i < 4; i++) if (votes[i] === maxV) tied.push(i);
+        var winIdx = tied[Math.floor(Math.random() * tied.length)];
+        tieByLot = tied.length > 1;
         winners[currentLayer] = winIdx + 1;
         activeVariation[currentLayer] = winIdx + 1;
 
@@ -1637,13 +1666,14 @@
         scoreLiveLabel.textContent = 'recording';
 
         var youWon = userChoice === winIdx;
-        statusStrip.innerHTML = youWon
+        statusStrip.innerHTML = (youWon
             ? '<span class="acc">' + winName.toUpperCase() + '</span> · your choice won the layer'
-            : '<span class="acc">' + winName.toUpperCase() + '</span> · the group chose';
+            : '<span class="acc">' + winName.toUpperCase() + '</span> · the group chose') +
+            (tieByLot ? ' · tie, drawn by lot' : '');
 
         tallyLiveLabel.textContent = 'locked';
         var winVotes = crowdVotes[winIdx];
-        tallyReadout.textContent = winName.toUpperCase() + ' ' + winVotes;
+        tallyReadout.textContent = winName.toUpperCase() + ' ' + winVotes + (tieByLot ? ' · LOT' : '');
 
         // primary button → next layer or done
         primaryBtn.disabled = false;
@@ -1686,6 +1716,7 @@
         if (isPlaying) stopPlayback();
         showLayer(0);
         updateLegend();
+        refreshStopBtn();
         statusStrip.innerHTML = '<span class="acc">READY</span> · pick a variation to preview';
     }
 
@@ -1694,12 +1725,20 @@
         if (phase === 'preview') castVote();
         else if (phase === 'revealed') advanceLayer();
     });
+    function anythingToPlay() {
+        return activeVariation.some(function(v) { return v > 0; });
+    }
+    // One button, two jobs: STOP while the piece is playing, PLAY to hear it again.
+    function refreshStopBtn() {
+        var resume = !isPlaying && anythingToPlay();
+        stopBtn.innerHTML = '<span class="led"></span>' + (resume ? '\u25B6 PLAY' : 'STOP');
+        stopBtn.classList.toggle('resume', resume);
+        stopBtn.classList.toggle('live', isPlaying);
+        stopBtn.disabled = !isPlaying && !resume;
+    }
     stopBtn.addEventListener('click', function() {
-        if (isPlaying) {
-            stopPlayback();
-            stopBtn.classList.remove('live');
-            stopBtn.disabled = true;
-        }
+        if (isPlaying) stopPlayback();
+        else if (anythingToPlay()) startPlayback();
     });
     clearBtn.addEventListener('click', resetAll);
 
@@ -2337,8 +2376,7 @@
             nextStepTime = audioCtx.currentTime + 0.05;
             beatStartTime = nextStepTime;
             scheduler();
-            stopBtn.disabled = false;
-            stopBtn.classList.add('live');
+            refreshStopBtn();
         });
     }
     function stopPlayback() {
@@ -2346,8 +2384,7 @@
         if (schedulerTimer) { clearTimeout(schedulerTimer); schedulerTimer = null; }
         if (audioCtx) { try { audioCtx.close(); } catch(_) {} audioCtx = null; }
         beatStartTime = 0;
-        stopBtn.classList.remove('live');
-        stopBtn.disabled = true;
+        refreshStopBtn();
     }
 
 
@@ -2518,13 +2555,49 @@
     var manualToggle = document.getElementById('manualToggle');
     var manualOverlay = document.getElementById('manualOverlay');
     var manualClose = document.getElementById('manualClose');
+    // Embedded in an iframe (guide.html sizes each iframe to its full content
+    // height), position:fixed and 100vh refer to the whole iframe, not the part
+    // on screen. Centre the card in, and cap it to, the visible band instead.
+    // Opened directly (not framed) this is a no-op.
+    var manualCard = manualOverlay ? manualOverlay.querySelector('.manual-card') : null;
+    var manualIO = null;
+    function fitManual(top, bottom) {
+        if (!manualCard || !(bottom - top > 0)) return;
+        manualOverlay.style.paddingTop = (top + 24) + 'px';
+        manualOverlay.style.paddingBottom = (window.innerHeight - bottom + 24) + 'px';
+        manualCard.style.maxHeight = Math.max(160, bottom - top - 48) + 'px';
+    }
+    function fitManualToFrame() {
+        if (window.self === window.top) return;
+        try {
+            var fe = window.frameElement;
+            if (fe) {
+                var y = fe.getBoundingClientRect().top + fe.clientTop;
+                fitManual(Math.max(0, -y), Math.min(window.innerHeight, fe.ownerDocument.defaultView.innerHeight - y));
+            }
+        } catch (err) {}
+        if (!manualIO && window.IntersectionObserver) {
+            var steps = [];
+            for (var i = 0; i <= 100; i++) steps.push(i / 100);
+            manualIO = new IntersectionObserver(function(entries) {
+                var ir = entries[entries.length - 1].intersectionRect;
+                if (manualOverlay.classList.contains('open')) fitManual(ir.top, ir.bottom);
+            }, { threshold: steps });
+        }
+        if (manualIO) manualIO.observe(manualOverlay);
+    }
     function openManual() {
         manualOverlay.classList.add('open');
         document.body.style.overflow = 'hidden';
+        fitManualToFrame();
     }
     function closeManual() {
         manualOverlay.classList.remove('open');
         document.body.style.overflow = '';
+        if (manualIO) manualIO.unobserve(manualOverlay);
+        manualOverlay.style.removeProperty('padding-top');
+        manualOverlay.style.removeProperty('padding-bottom');
+        if (manualCard) manualCard.style.removeProperty('max-height');
     }
     if (manualToggle) manualToggle.addEventListener('click', openManual);
     if (manualClose) manualClose.addEventListener('click', closeManual);

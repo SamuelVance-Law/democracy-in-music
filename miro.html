@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MI·SYSTEM — Miro · Democracy in Music</title>
     <meta property="og:title" content="Miro · Democracy in Music">
     <meta property="og:description" content="A 3D voter graph seen from above. Each touch is a vote; overlapping votes form peaks. Raise the water level and only the strongest survive.">
@@ -978,6 +978,24 @@
             .trans-btn { padding: 10px 14px; min-width: 56px; }
         }
 
+        /* MOBILE LAYOUT: rack collapses to a vertical stack of full-width modules */
+        @media (max-width: 800px) {
+            .rack-shell { overflow-x: visible; padding: 0 12px; }
+            .rack {
+                width: 100%; height: auto; min-height: 0;
+                display: flex; flex-direction: column; gap: 18px;
+            }
+            .module {
+                position: relative !important;
+                transform: none !important;
+                width: auto !important;
+                max-width: 100%;
+            }
+            .module-header, .module-header:active { cursor: default; }
+            .cable-overlay { display: none; }
+            .control-strip { flex-wrap: wrap; }
+        }
+
         .start-overlay {
             position: fixed;
             inset: 0;
@@ -1066,6 +1084,7 @@
 
             <h3>What this demonstrates</h3>
             <p>A nod to Joan Miró's <i>Bleu II</i>: black blobs on cerulean. Each canvas position is a vote; intensity is agreement. Water is a quorum threshold: when only the strongest peaks survive, the resulting score is unambiguously what the collective chose. The 3D scope shows the same data as a vote-density terrain: the same composition you see from above on the canvas, viewed as a landscape with peaks.</p>
+            <p>Here you create alone. On the <a href="canvas.html" style="color:inherit;font-weight:700">standing canvas</a> the same instrument is shared by everyone who visits, one touch each.</p>
         </div>
     </div>
 </div>
@@ -1101,7 +1120,7 @@
                     <span class="k">votes</span>
                     <span class="v" id="lcdVotes">000</span>
                     <span class="sep">/</span>
-                    <span class="k">above water</span>
+                    <span class="k">cells above water</span>
                     <span class="v" id="lcdAbove">000</span>
                 </div>
             </div>
@@ -1244,6 +1263,8 @@
     var audioCtx = null;
     var scanAnimStart = 0;
     var animFrame = null;
+    var scanMaster = null;     // output gain of the scan in progress
+    var scanTimer = null;      // look-ahead note scheduler
 
     // ============== DOM ==============
     var modeRocker = document.getElementById('modeRocker');
@@ -1258,6 +1279,21 @@
     var tapeCanvas = document.getElementById('tapeCanvas');
     var threeHost = document.getElementById('threeHost');
     var startOverlay = document.getElementById('startOverlay');
+    // When embedded in the guide, the iframe is as tall as the whole prototype,
+    // so centre the power-on card in the part of the iframe that is on screen.
+    (function fitStartToFrame() {
+        if (window.self === window.top || !startOverlay || !window.IntersectionObserver) return;
+        var steps = [];
+        for (var i = 0; i <= 100; i++) steps.push(i / 100);
+        var io = new IntersectionObserver(function(entries) {
+            if (startOverlay.style.display === 'none') { io.disconnect(); return; }
+            var ir = entries[entries.length - 1].intersectionRect;
+            if (!(ir.bottom - ir.top > 0)) return;
+            startOverlay.style.paddingTop = ir.top + 'px';
+            startOverlay.style.paddingBottom = (window.innerHeight - ir.bottom) + 'px';
+        }, { threshold: steps });
+        io.observe(startOverlay);
+    })();
     var startBtn = document.getElementById('startBtn');
     var scopePeak = document.getElementById('scopePeak');
     var scopeReadout = document.getElementById('scopeReadout');
@@ -1282,6 +1318,8 @@
         // handle position: 0 = bottom, 1 = top of fader
         waterHandle.style.bottom = (waterLevel * 100) + '%';
         lcdWater.textContent = pct + '%';
+        waterFader.setAttribute('aria-valuenow', pct);
+        waterFader.setAttribute('aria-valuetext', pct + ' percent');
         updateAboveCount();
         render2D();
         updateTerrainColors();
@@ -1313,6 +1351,17 @@
         waterFader.addEventListener('pointercancel', up);
         waterFader.addEventListener('lostpointercapture', up);
         waterFader.addEventListener('dblclick', function() { setWaterLevel(0); });
+        waterFader.tabIndex = 0;
+        waterFader.setAttribute('role', 'slider');
+        waterFader.setAttribute('aria-label', 'Water level');
+        waterFader.setAttribute('aria-orientation', 'vertical');
+        waterFader.addEventListener('keydown', function(e) {
+            var step = e.shiftKey ? 0.10 : 0.02;
+            if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { setWaterLevel(waterLevel + step); e.preventDefault(); }
+            else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { setWaterLevel(waterLevel - step); e.preventDefault(); }
+            else if (e.key === 'Home') { setWaterLevel(0); e.preventDefault(); }
+            else if (e.key === 'End') { setWaterLevel(1); e.preventDefault(); }
+        });
         // initialize
         setWaterLevel(0);
     })();
@@ -1831,28 +1880,47 @@
             scopeLive.classList.add('on');
 
             var ctx = audioCtx;
+            // Each scan gets its own output gain, so STOP can silence it.
             var master = ctx.createGain(); master.gain.value = 0.2;
             master.connect(ctx.destination);
             var delay = ctx.createDelay(1.0); delay.delayTime.value = 0.3;
             var fb = ctx.createGain(); fb.gain.value = 0.2;
             var df = ctx.createBiquadFilter(); df.type = 'lowpass'; df.frequency.value = 2000;
             delay.connect(df); df.connect(fb); fb.connect(delay); fb.connect(master);
+            scanMaster = master;
 
+            // Notes are scheduled a quarter second ahead of the scan line rather
+            // than all at once, and each column plays one voice per pitch (the
+            // strongest mark on that pitch), exactly as the score roll draws it.
             var t0 = ctx.currentTime + 0.15;
             var colDur = SCAN_DURATION / GRID_COLS;
-            for (var c = 0; c < GRID_COLS; c++) {
-                var nt = t0 + c * colDur;
-                for (var r = 0; r < GRID_ROWS; r++) {
-                    var idx = r * GRID_COLS + c;
-                    var val = grid[idx];
-                    if (val <= 0) continue;
-                    var norm = val / maxIntensity;
-                    if (norm < waterLevel) continue;
-                    var fi = Math.round((1 - r / (GRID_ROWS - 1)) * (SCALE_AMIN.length - 1));
-                    fi = Math.max(0, Math.min(SCALE_AMIN.length - 1, fi));
-                    createVoice(ctx, soundType, SCALE_AMIN[fi], nt, colDur, 0.06 * norm, master, delay);
+            var rows = SCALE_AMIN.length;
+            var nextCol = 0;
+            var type = soundType;
+            function scheduleAhead() {
+                if (!sonifying || scanMaster !== master) return;
+                while (nextCol < GRID_COLS && t0 + nextCol * colDur < ctx.currentTime + 0.25) {
+                    var best = new Float32Array(rows);
+                    for (var r = 0; r < GRID_ROWS; r++) {
+                        var val = grid[r * GRID_COLS + nextCol];
+                        if (val <= 0) continue;
+                        var norm = val / maxIntensity;
+                        if (norm < waterLevel) continue;
+                        var fi = Math.round((1 - r / (GRID_ROWS - 1)) * (rows - 1));
+                        fi = Math.max(0, Math.min(rows - 1, fi));
+                        if (norm > best[fi]) best[fi] = norm;
+                    }
+                    var nt = Math.max(ctx.currentTime, t0 + nextCol * colDur);
+                    for (var k = 0; k < rows; k++) {
+                        if (best[k] > 0) createVoice(ctx, type, SCALE_AMIN[k], nt, colDur, 0.06 * best[k], master, delay);
+                    }
+                    nextCol++;
                 }
+                if (nextCol >= GRID_COLS && scanTimer) { clearInterval(scanTimer); scanTimer = null; }
             }
+            if (scanTimer) clearInterval(scanTimer);
+            scanTimer = setInterval(scheduleAhead, 50);
+            scheduleAhead();
 
             scanAnimStart = performance.now() + 150;
             tickScan();
@@ -1885,11 +1953,16 @@
 
     function stopSonify() {
         if (!sonifying) return;
-        if (audioCtx) {
-            // hard stop: cut master gain (the existing voices will fade naturally via their envelopes)
+        if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+        if (audioCtx && scanMaster) {
+            // fade this scan's output quickly, then disconnect it
             var t = audioCtx.currentTime;
-            // disconnect future scheduling — but voices already scheduled will continue
-            // (acceptable: pressing stop just stops the visual scan)
+            var m = scanMaster;
+            m.gain.cancelScheduledValues(t);
+            m.gain.setValueAtTime(m.gain.value, t);
+            m.gain.linearRampToValueAtTime(0, t + 0.08);
+            setTimeout(function() { try { m.disconnect(); } catch (_) {} }, 200);
+            scanMaster = null;
         }
         sonifying = false;
         scanProgress = -1;
@@ -1966,7 +2039,11 @@
         addPlug(x1, y1); addPlug(x2, y2);
     }
 
+    function isMobileLayout() {
+        return window.matchMedia('(max-width: 800px)').matches;
+    }
     function repaintCables() {
+        if (isMobileLayout()) return;
         var overlay = document.getElementById('cableOverlay');
         var rackEl = document.getElementById('rack');
         if (!overlay || !rackEl) return;
@@ -2028,6 +2105,7 @@
     var rackElDrag = document.getElementById('rack');
     document.querySelectorAll('.module-header').forEach(function(head) {
         head.addEventListener('pointerdown', function(e) {
+            if (isMobileLayout()) return;
             var moduleEl = head.closest('.module');
             if (!moduleEl) return;
             var x = parseFloat(moduleEl.dataset.x) || 0;
@@ -2074,13 +2152,49 @@
     var manualToggle = document.getElementById('manualToggle');
     var manualOverlay = document.getElementById('manualOverlay');
     var manualClose = document.getElementById('manualClose');
+    // Embedded in an iframe (guide.html sizes each iframe to its full content
+    // height), position:fixed and 100vh refer to the whole iframe, not the part
+    // on screen. Centre the card in, and cap it to, the visible band instead.
+    // Opened directly (not framed) this is a no-op.
+    var manualCard = manualOverlay ? manualOverlay.querySelector('.manual-card') : null;
+    var manualIO = null;
+    function fitManual(top, bottom) {
+        if (!manualCard || !(bottom - top > 0)) return;
+        manualOverlay.style.paddingTop = (top + 24) + 'px';
+        manualOverlay.style.paddingBottom = (window.innerHeight - bottom + 24) + 'px';
+        manualCard.style.maxHeight = Math.max(160, bottom - top - 48) + 'px';
+    }
+    function fitManualToFrame() {
+        if (window.self === window.top) return;
+        try {
+            var fe = window.frameElement;
+            if (fe) {
+                var y = fe.getBoundingClientRect().top + fe.clientTop;
+                fitManual(Math.max(0, -y), Math.min(window.innerHeight, fe.ownerDocument.defaultView.innerHeight - y));
+            }
+        } catch (err) {}
+        if (!manualIO && window.IntersectionObserver) {
+            var steps = [];
+            for (var i = 0; i <= 100; i++) steps.push(i / 100);
+            manualIO = new IntersectionObserver(function(entries) {
+                var ir = entries[entries.length - 1].intersectionRect;
+                if (manualOverlay.classList.contains('open')) fitManual(ir.top, ir.bottom);
+            }, { threshold: steps });
+        }
+        if (manualIO) manualIO.observe(manualOverlay);
+    }
     function openManual() {
         manualOverlay.classList.add('open');
         document.body.style.overflow = 'hidden';
+        fitManualToFrame();
     }
     function closeManual() {
         manualOverlay.classList.remove('open');
         document.body.style.overflow = '';
+        if (manualIO) manualIO.unobserve(manualOverlay);
+        manualOverlay.style.removeProperty('padding-top');
+        manualOverlay.style.removeProperty('padding-bottom');
+        if (manualCard) manualCard.style.removeProperty('max-height');
     }
     if (manualToggle) manualToggle.addEventListener('click', openManual);
     if (manualClose) manualClose.addEventListener('click', closeManual);

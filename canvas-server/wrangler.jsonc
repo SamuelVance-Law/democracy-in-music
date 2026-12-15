@@ -1,0 +1,12 @@
+{
+  // Standing Miro canvas for democracyinmusic.com.
+  // One Durable Object holds the canvas and its registry of co-authors.
+  "name": "miro-canvas",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-01-01",
+  "durable_objects": {
+    "bindings": [{ "name": "CANVAS", "class_name": "Canvas" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Canvas"] }],
+  "observability": { "enabled": true }
+}

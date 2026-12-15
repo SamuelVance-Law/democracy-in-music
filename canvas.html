@@ -1,0 +1,2515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MI·CANVAS — The Standing Canvas · Democracy in Music</title>
+    <meta property="og:title" content="The Standing Canvas · Democracy in Music">
+    <meta property="og:description" content="One shared canvas, open to everyone. Add your name, place one touch, and hear what all of us have made so far.">
+    <meta property="og:image" content="https://democracyinmusic.com/ogimage.png">
+    <meta property="og:url" content="https://democracyinmusic.com/canvas.html">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315140F'/%3E%3Ccircle cx='9.5' cy='10' r='5' fill='%23F7901E'/%3E%3Ccircle cx='22' cy='9' r='4' fill='%23F0C840'/%3E%3Ccircle cx='15.5' cy='19' r='4.5' fill='%23a78bfa'/%3E%3Ccircle cx='8' cy='23.5' r='3' fill='%23D43030'/%3E%3Ccircle cx='24' cy='22.5' r='3.2' fill='%234FB85F'/%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&family=VT323&display=swap" rel="stylesheet">
+    <script src="canvas-config.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root {
+            --cream:        #E8E2D0;
+            --cream-deep:   #D6CFB8;
+            --cream-edge:   #C4BCA1;
+            --cream-shadow: #A89F87;
+            --canvas-blue:       #1a7abf;
+            --canvas-blue-light: #1590d8;
+            --canvas-blue-dark:  #0e6aa8;
+            --water-blue:        #2196d6;
+            --ink:          #15140F;
+            --ink-soft:     #2A2823;
+            --ink-mid:      #4A463E;
+            --table:        #C7C0AC;
+
+            --scope-bg:     #0E160C;
+            --scope-phos:   #7FE558;
+
+            --rec-bg:       #1A1206;
+            --rec-phos:     #F0C040;
+
+            --te-orange:    #F7901E;
+            --te-yellow:    #F0C840;
+            --te-blue:      #50C8E6;
+            --te-green:     #4FB85F;
+            --te-red:       #D43030;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        html, body {
+            font-family: 'Hanken Grotesk', system-ui, sans-serif;
+            background: var(--table);
+            background-image:
+                radial-gradient(ellipse at top, rgba(255,255,255,0.18), transparent 60%),
+                radial-gradient(ellipse at bottom, rgba(0,0,0,0.10), transparent 60%);
+            color: var(--ink);
+            min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+            font-feature-settings: "tnum" on;
+            overflow-x: hidden;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 32px 16px 56px;
+        }
+
+        a.home-link {
+            position: fixed; top: 14px; left: 16px;
+            font-size: 10px; color: var(--ink-mid); text-decoration: none;
+            letter-spacing: 2px; z-index: 99;
+            font-weight: 700; text-transform: uppercase;
+        }
+        a.home-link:hover { color: var(--ink); }
+        /* ===== MANUAL ===== */
+        .manual-toggle {
+            position: fixed; top: 12px; right: 16px;
+            font-family: 'Hanken Grotesk', sans-serif;
+            font-size: 10px; font-weight: 700; letter-spacing: 2px;
+            text-transform: uppercase;
+            color: var(--ink);
+            background: var(--cream);
+            border: none;
+            padding: 8px 14px;
+            border-radius: 5px;
+            cursor: pointer;
+            z-index: 99;
+            box-shadow:
+                inset 0 1px 0 rgba(255,255,255,0.55),
+                inset 0 -1px 0 rgba(0,0,0,0.05),
+                0 1px 2px rgba(0,0,0,0.18);
+            display: inline-flex; align-items: center; gap: 7px;
+            transition: background 0.15s;
+        }
+        .manual-toggle:hover { background: #efe9d6; }
+        .manual-toggle .qmark {
+            display: inline-block;
+            width: 14px; height: 14px;
+            border-radius: 50%;
+            background: var(--ink);
+            color: var(--cream);
+            font-size: 10px;
+            font-weight: 800;
+            line-height: 14px;
+            text-align: center;
+        }
+        .manual-overlay {
+            position: fixed; inset: 0;
+            background: rgba(15,18,12,0.62);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            display: none;
+            align-items: center; justify-content: center;
+            z-index: 200;
+            padding: 24px 16px;
+            opacity: 0;
+            transition: opacity 0.18s;
+        }
+        .manual-overlay.open { display: flex; opacity: 1; }
+        .manual-card {
+            background: var(--cream);
+            border-radius: 14px;
+            max-width: 560px;
+            width: 100%;
+            max-height: calc(100vh - 48px);
+            overflow-y: auto;
+            position: relative;
+            box-shadow:
+                inset 0 1px 0 rgba(255,255,255,0.65),
+                0 24px 48px rgba(0,0,0,0.35),
+                0 4px 12px rgba(0,0,0,0.18);
+            transform: translateY(8px);
+            transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        .manual-overlay.open .manual-card { transform: translateY(0); }
+        .manual-card::before {
+            content: ""; position: absolute; inset: 0; border-radius: 14px;
+            background: repeating-linear-gradient(0deg, rgba(0,0,0,0.012) 0px, rgba(0,0,0,0.012) 1px, transparent 1px, transparent 3px);
+            pointer-events: none;
+        }
+        .manual-header {
+            padding: 18px 28px 12px 28px;
+            display: flex; align-items: baseline; gap: 10px;
+            border-bottom: 1px dashed rgba(0,0,0,0.18);
+            position: relative;
+        }
+        .manual-header .model {
+            font-size: 16px; font-weight: 800; letter-spacing: 0.5px; color: var(--ink);
+        }
+        .manual-header .model-name {
+            font-size: 10px; font-weight: 700; letter-spacing: 2.5px;
+            color: var(--ink-mid); text-transform: uppercase;
+        }
+        .manual-close {
+            position: absolute;
+            z-index: 5;
+            top: 12px; right: 14px;
+            width: 28px; height: 28px;
+            border-radius: 50%;
+            border: none;
+            background: var(--cream-deep);
+            color: var(--ink);
+            font-size: 16px; line-height: 1;
+            cursor: pointer;
+            font-family: 'Hanken Grotesk', sans-serif;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 1px 2px rgba(0,0,0,0.15);
+            transition: background 0.12s;
+        }
+        .manual-close:hover { background: var(--cream-edge); }
+        .manual-body {
+            padding: 18px 28px 26px 28px;
+            position: relative; z-index: 1;
+        }
+        .manual-body .intro {
+            font-family: 'EB Garamond', Georgia, serif;
+            font-style: italic;
+            font-size: 16px;
+            line-height: 1.5;
+            color: var(--ink-soft);
+            margin-bottom: 20px;
+            padding-bottom: 18px;
+            border-bottom: 1px solid rgba(0,0,0,0.08);
+        }
+        .manual-body h3 {
+            font-size: 9px; font-weight: 800; letter-spacing: 2.4px;
+            text-transform: uppercase;
+            color: var(--ink-mid);
+            margin: 18px 0 9px 0;
+            font-family: 'Hanken Grotesk', sans-serif;
+        }
+        .manual-body h3:first-child { margin-top: 0; }
+        .manual-body p {
+            font-size: 13.5px;
+            line-height: 1.55;
+            color: var(--ink-soft);
+            margin-bottom: 9px;
+        }
+        .manual-body ol {
+            margin: 0 0 9px 0;
+            padding-left: 22px;
+        }
+        .manual-body ol li {
+            font-size: 13.5px;
+            line-height: 1.55;
+            color: var(--ink-soft);
+            margin-bottom: 4px;
+        }
+        .manual-body .ctrl {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            gap: 4px 14px;
+            margin-bottom: 9px;
+            font-size: 13.5px;
+            line-height: 1.55;
+            color: var(--ink-soft);
+        }
+        .manual-body .ctrl .k {
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 700;
+            font-size: 11px;
+            color: var(--ink);
+            letter-spacing: 0.5px;
+            padding-top: 2px;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+        .manual-body b { color: var(--ink); font-weight: 700; }
+        @media (max-width: 520px) {
+            .manual-toggle { padding: 7px 11px; font-size: 9px; }
+            .manual-header { padding: 16px 20px 10px 20px; }
+            .manual-body { padding: 16px 20px 22px 20px; }
+            .manual-body .intro { font-size: 15px; }
+        }
+
+
+        .rack-shell {
+            width: 100%;
+            max-width: 100vw;
+            overflow-x: auto;
+            display: flex;
+            justify-content: center;
+            padding-bottom: 8px;
+        }
+        .rack {
+            width: 1240px;
+            height: 940px;
+            display: block;
+            position: relative;
+            flex-shrink: 0;
+        }
+
+        .module {
+            width: auto;
+            background: var(--cream);
+            border-radius: 14px;
+            position: absolute;
+            box-shadow:
+                inset 0 1px 0 rgba(255,255,255,0.65),
+                inset 0 -2px 0 rgba(0,0,0,0.04),
+                0 1px 0 rgba(255,255,255,0.5),
+                0 12px 28px rgba(0,0,0,0.18),
+                0 2px 8px rgba(0,0,0,0.10);
+            transition: box-shadow 0.18s;
+            will-change: transform;
+        }
+        .module.dragging {
+            z-index: 50;
+            box-shadow:
+                inset 0 1px 0 rgba(255,255,255,0.7),
+                inset 0 -2px 0 rgba(0,0,0,0.04),
+                0 1px 0 rgba(255,255,255,0.5),
+                0 22px 44px rgba(0,0,0,0.32),
+                0 6px 14px rgba(0,0,0,0.18);
+        }
+        .module-header { cursor: grab; user-select: none; -webkit-user-select: none; }
+        .module-header:active { cursor: grabbing; }
+        #dp01 { width: 720px; }
+        #dp02 { width: 540px; }
+        #dp03 { width: 540px; }
+        .module::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            border-radius: 14px;
+            background: repeating-linear-gradient(0deg, rgba(0,0,0,0.012) 0px, rgba(0,0,0,0.012) 1px, transparent 1px, transparent 3px);
+            pointer-events: none;
+        }
+        .module-header {
+            padding: 14px 28px 10px 28px;
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+            position: relative;
+            z-index: 1;
+            border-bottom: 1px dashed rgba(0,0,0,0.18);
+        }
+        .module-header .model {
+            font-size: 16px;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            color: var(--ink);
+        }
+        .module-header .model-name {
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 2.5px;
+            color: var(--ink-mid);
+            text-transform: uppercase;
+        }
+
+        /* INSTRUMENT */
+        .instrument .chassis {
+            padding: 18px 28px 22px 28px;
+            position: relative;
+            z-index: 1;
+        }
+
+        .control-strip {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 22px;
+            gap: 22px;
+        }
+
+        .votes-counter {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            letter-spacing: 0.8px;
+            color: var(--ink-mid);
+            text-transform: uppercase;
+        }
+        .votes-counter .k {
+            font-size: 8px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+        }
+        .votes-counter .v {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--ink);
+        }
+        .votes-counter .sep {
+            opacity: 0.4;
+            font-size: 12px;
+            margin: 0 2px;
+        }
+
+        .mode-rocker {
+            display: flex;
+            background: var(--cream-deep);
+            border-radius: 8px;
+            padding: 3px;
+            box-shadow: inset 0 1px 2px rgba(0,0,0,0.18), 0 1px 0 rgba(255,255,255,0.4);
+        }
+        .rocker-btn {
+            border: none;
+            background: transparent;
+            font-family: 'Hanken Grotesk', sans-serif;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 1.6px;
+            padding: 9px 14px;
+            cursor: pointer;
+            color: var(--ink-mid);
+            border-radius: 6px;
+            transition: all 0.15s;
+            position: relative;
+            text-transform: uppercase;
+        }
+        .rocker-btn.active {
+            background: var(--ink);
+            color: var(--te-yellow);
+            box-shadow: inset 0 1px 2px rgba(0,0,0,0.5);
+        }
+        .rocker-btn.active::before {
+            content: "";
+            position: absolute;
+            top: 4px; right: 5px;
+            width: 4px; height: 4px;
+            border-radius: 50%;
+            background: var(--te-yellow);
+            box-shadow: 0 0 3px var(--te-yellow);
+        }
+
+        .knob-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+        }
+        .knob-wrap {
+            position: relative;
+            width: 56px; height: 56px;
+        }
+        .knob {
+            width: 56px; height: 56px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 30%, #fff 0%, var(--cream-deep) 25%, var(--cream-edge) 70%, var(--cream-shadow) 100%);
+            box-shadow:
+                inset 0 1px 2px rgba(255,255,255,0.6),
+                0 2px 4px rgba(0,0,0,0.18),
+                0 0 0 2px rgba(0,0,0,0.04);
+            cursor: ns-resize;
+            position: relative;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        .knob .cap {
+            position: absolute;
+            inset: 8px;
+            border-radius: 50%;
+            background: var(--knob-color, var(--te-blue));
+            box-shadow: inset 0 -2px 4px rgba(0,0,0,0.25), inset 0 1px 2px rgba(255,255,255,0.4);
+            transition: transform 0.04s;
+        }
+        .knob .indicator {
+            position: absolute;
+            top: 4px; left: 50%;
+            width: 2.5px; height: 12px;
+            background: var(--ink);
+            border-radius: 1px;
+            transform: translateX(-50%);
+            transform-origin: 50% 24px;
+        }
+        .knob[data-color="blue"]   { --knob-color: var(--te-blue); }
+
+        .knob-tickring { position: absolute; inset: -7px; pointer-events: none; }
+        .knob-tickring .tick {
+            position: absolute;
+            top: 50%; left: 50%;
+            width: 2px; height: 2px;
+            border-radius: 50%;
+            background: var(--ink-mid);
+            opacity: 0.5;
+        }
+        .knob-label {
+            font-size: 8px;
+            font-weight: 700;
+            letter-spacing: 1.8px;
+            color: var(--ink-mid);
+            text-transform: uppercase;
+        }
+        .knob-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 9px;
+            font-weight: 700;
+            color: var(--ink);
+            margin-top: -2px;
+        }
+
+        /* LCD */
+        .lcd {
+            justify-self: end;
+            background: linear-gradient(180deg, #131611 0%, #0c0e0a 100%);
+            border-radius: 6px;
+            padding: 8px 14px;
+            min-width: 200px;
+            box-shadow: inset 0 2px 5px rgba(0,0,0,0.7), 0 1px 0 rgba(255,255,255,0.3);
+            position: relative;
+            border: 1px solid #050604;
+        }
+        .lcd::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            border-radius: 6px;
+            background: repeating-linear-gradient(0deg, transparent 0px, transparent 2px, rgba(0,0,0,0.18) 2px, rgba(0,0,0,0.18) 3px);
+            pointer-events: none;
+        }
+        .lcd-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            font-family: 'VT323', monospace;
+            font-size: 17px;
+            color: #C4E558;
+            text-shadow: 0 0 4px rgba(196,229,88,0.55), 0 0 1px rgba(196,229,88,0.9);
+            line-height: 1.2;
+            letter-spacing: 0.5px;
+        }
+        .lcd-row .key {
+            font-size: 10px;
+            color: rgba(196,229,88,0.55);
+            letter-spacing: 1.5px;
+            font-family: 'Hanken Grotesk', sans-serif;
+            font-weight: 700;
+            min-width: 38px;
+        }
+        .lcd-row .val { font-size: 17px; }
+
+        /* COMPOSITION AREA: canvas + water fader side-by-side */
+        .composition {
+            display: block;
+            margin-bottom: 22px;
+        }
+        .canvas-wrap {
+            position: relative;
+            background: linear-gradient(180deg, var(--cream-deep) 0%, var(--cream-edge) 100%);
+            border-radius: 8px;
+            padding: 10px;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.15), 0 1px 0 rgba(255,255,255,0.4);
+        }
+        .draw-canvas {
+            display: block;
+            width: 100%;
+            height: 280px;
+            background: var(--canvas-blue);
+            border-radius: 4px;
+            box-shadow: inset 0 1px 2px rgba(0,0,0,0.25), inset 0 0 30px rgba(0,0,0,0.15);
+            cursor: crosshair;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .draw-prompt {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-family: 'EB Garamond', Georgia, serif;
+            font-style: italic;
+            font-size: 14px;
+            color: rgba(255,255,255,0.45);
+            pointer-events: none;
+            transition: opacity 0.25s;
+            letter-spacing: 0.2px;
+        }
+        .canvas-wrap.has-marks .draw-prompt { opacity: 0; }
+
+        /* WATER FADER */
+        .water-fader-wrap {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+        }
+        .water-fader {
+            position: relative;
+            flex: 1;
+            width: 100%;
+            border-radius: 6px;
+            background: linear-gradient(180deg, #cfc8b3 0%, #b9b39c 100%);
+            box-shadow:
+                inset 0 2px 4px rgba(0,0,0,0.20),
+                inset 0 -1px 0 rgba(255,255,255,0.3),
+                0 1px 0 rgba(255,255,255,0.4);
+            overflow: hidden;
+            cursor: ns-resize;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        .water-fader-fill {
+            position: absolute;
+            left: 0; right: 0; bottom: 0;
+            height: 0%;
+            background: linear-gradient(180deg,
+                rgba(33,150,214,0.92) 0%,
+                rgba(26,122,191,0.95) 60%,
+                rgba(14,106,168,1) 100%);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.25);
+            transition: height 0.08s linear;
+        }
+        .water-fader-fill::before {
+            /* shimmering top edge */
+            content: "";
+            position: absolute;
+            top: -1px; left: 0; right: 0;
+            height: 2px;
+            background: rgba(255,255,255,0.6);
+        }
+        .water-fader-ticks {
+            position: absolute;
+            top: 8px; bottom: 8px;
+            right: 5px;
+            width: 4px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+        .water-fader-ticks span {
+            width: 4px; height: 1px;
+            background: var(--ink-mid);
+            opacity: 0.32;
+        }
+        .water-fader-handle {
+            position: absolute;
+            left: -2px; right: -2px;
+            height: 12px;
+            transform: translateY(50%);
+            background: linear-gradient(180deg, var(--cream) 0%, var(--cream-deep) 50%, var(--cream-edge) 100%);
+            border-radius: 3px;
+            box-shadow:
+                0 1px 2px rgba(0,0,0,0.4),
+                inset 0 1px 0 rgba(255,255,255,0.6),
+                inset 0 -1px 0 rgba(0,0,0,0.15);
+            pointer-events: none;
+        }
+        .water-fader-handle::before, .water-fader-handle::after {
+            content: "";
+            position: absolute;
+            left: 4px; right: 4px;
+            height: 1px;
+            background: rgba(0,0,0,0.18);
+        }
+        .water-fader-handle::before { top: 4px; }
+        .water-fader-handle::after { bottom: 4px; }
+        .water-fader-label {
+            font-size: 8px;
+            font-weight: 700;
+            letter-spacing: 1.8px;
+            color: var(--ink-mid);
+            text-transform: uppercase;
+        }
+        .water-fader-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 9px;
+            font-weight: 700;
+            color: var(--ink);
+            margin-top: -2px;
+        }
+
+        /* Water fader as it appears inside the scope module:
+           dark chassis, green phosphor fill, glowing handle */
+        .scope .water-fader-wrap {
+            justify-content: stretch;
+        }
+        .scope .water-fader-label {
+            color: var(--scope-phos);
+            opacity: 0.78;
+            text-shadow: 0 0 4px rgba(127,229,88,0.4);
+        }
+        .scope .water-fader {
+            background: linear-gradient(180deg, #0a1208 0%, #060a05 100%);
+            box-shadow:
+                inset 0 2px 4px rgba(0,0,0,0.55),
+                inset 0 -1px 0 rgba(127,229,88,0.08),
+                inset 0 0 0 1px rgba(127,229,88,0.18),
+                0 1px 0 rgba(255,255,255,0.06);
+        }
+        .scope .water-fader-fill {
+            background: linear-gradient(180deg,
+                rgba(127,229,88,0.78) 0%,
+                rgba(96,200,68,0.85) 60%,
+                rgba(58,160,40,0.95) 100%);
+            box-shadow:
+                inset 0 1px 0 rgba(180,255,140,0.45),
+                0 0 8px rgba(127,229,88,0.35);
+        }
+        .scope .water-fader-fill::before {
+            background: rgba(200,255,160,0.75);
+            box-shadow: 0 0 6px rgba(127,229,88,0.6);
+        }
+        .scope .water-fader-ticks span {
+            background: var(--scope-phos);
+            opacity: 0.22;
+        }
+        .scope .water-fader-handle {
+            background: linear-gradient(180deg, #d4f0c0 0%, #a8d890 50%, #7fc068 100%);
+            box-shadow:
+                0 1px 3px rgba(0,0,0,0.6),
+                0 0 6px rgba(127,229,88,0.5),
+                inset 0 1px 0 rgba(255,255,255,0.55),
+                inset 0 -1px 0 rgba(0,0,0,0.18);
+        }
+        .scope .water-fader-handle::before,
+        .scope .water-fader-handle::after {
+            background: rgba(0,40,10,0.32);
+        }
+        .scope .water-fader-value {
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--scope-phos);
+            text-shadow: 0 0 3px rgba(127,229,88,0.5);
+        }
+
+        /* Layout: screen + side-mounted fader */
+        .scope .screen-and-fader {
+            display: grid;
+            grid-template-columns: 1fr 56px;
+            gap: 14px;
+            align-items: stretch;
+        }
+        .scope .screen-and-fader .scope-screen { margin: 0; }
+        .scope .scope-water {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+        }
+        .scope .scope-water .water-fader { flex: 1; width: 100%; }
+        @media (max-width: 800px) {
+            .scope .screen-and-fader { grid-template-columns: 1fr 44px; gap: 10px; }
+        }
+
+        /* transport */
+        .transport {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            margin-bottom: 22px;
+        }
+        .trans-btn {
+            background: var(--cream-deep);
+            border: none;
+            font-family: 'Hanken Grotesk', sans-serif;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 1.6px;
+            padding: 12px 18px;
+            border-radius: 6px;
+            cursor: pointer;
+            color: var(--ink);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 1px 2px rgba(0,0,0,0.18);
+            position: relative;
+            min-width: 70px;
+            transition: all 0.1s;
+            text-transform: uppercase;
+        }
+        .trans-btn:hover { background: var(--cream-edge); }
+        .trans-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .trans-btn .led {
+            position: absolute;
+            top: 5px; right: 5px;
+            width: 4px; height: 4px;
+            border-radius: 50%;
+            background: var(--ink-mid);
+            opacity: 0.3;
+            transition: all 0.15s;
+        }
+        .trans-btn.live .led { background: var(--te-green); opacity: 1; box-shadow: 0 0 4px var(--te-green); }
+        .trans-btn.alarm { color: var(--te-red); }
+        .trans-btn.alarm .led { background: var(--te-red); opacity: 0.7; }
+
+        .transport-rule {
+            flex: 1;
+            height: 1px;
+            background: rgba(0,0,0,0.08);
+            margin: 0 8px;
+        }
+
+        .status-strip {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            color: var(--ink-mid);
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 360px;
+        }
+        .status-strip .acc { color: var(--ink); font-weight: 700; }
+
+        .output-jacks {
+            display: flex;
+            gap: 32px;
+            justify-content: center;
+        }
+        .patch-jack {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+            min-width: 56px;
+            position: relative;
+        }
+        .patch-jack .socket {
+            width: 22px; height: 22px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 50% 50%, #0a0908 0%, #0a0908 35%, #423d33 38%, #6e6856 60%, #4a4538 100%);
+            box-shadow: inset 0 1px 2px rgba(0,0,0,0.7), 0 1px 0 rgba(255,255,255,0.5);
+            position: relative;
+        }
+        .patch-jack .socket::before {
+            content: "";
+            position: absolute; inset: 6px;
+            border-radius: 50%;
+            background: #050403;
+            box-shadow: inset 0 1px 1px rgba(0,0,0,0.9);
+        }
+        .patch-jack.lit .socket::after {
+            content: "";
+            position: absolute;
+            top: -2px; right: -2px;
+            width: 5px; height: 5px;
+            border-radius: 50%;
+            background: var(--te-green);
+            box-shadow: 0 0 4px var(--te-green);
+        }
+        .patch-jack .label {
+            font-size: 8px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            color: var(--ink-mid);
+            text-transform: uppercase;
+            text-align: center;
+            line-height: 1.2;
+            white-space: nowrap;
+        }
+        .patch-jack.out .label { color: var(--ink); }
+
+        /* CABLE OVERLAY */
+        .cable-overlay {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            overflow: visible;
+            z-index: 10;
+        }
+        .gap { height: 28px; }
+        @media (max-width: 800px) { .gap { height: 20px; } }
+
+        /* DISPLAY MODULES */
+        .display .chassis {
+            padding: 18px 28px 22px 28px;
+            position: relative;
+            z-index: 1;
+        }
+        .display .top-row {
+            display: flex;
+            align-items: center;
+            gap: 22px;
+            margin-bottom: 14px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid rgba(0,0,0,0.08);
+            flex-wrap: wrap;
+        }
+        .display .top-row .in-jack {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+        }
+        .display .top-row .in-jack .label {
+            font-size: 8px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            color: var(--ink-mid);
+            text-transform: uppercase;
+        }
+        .display .top-row .meta {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            color: var(--ink-mid);
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+        }
+        .display .top-row .meta .acc { color: var(--ink); font-weight: 700; }
+        .display .top-row .mini-led {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-left: auto;
+            font-size: 8px;
+            font-weight: 700;
+            letter-spacing: 1.6px;
+            color: var(--ink-mid);
+            text-transform: uppercase;
+        }
+        .display .top-row .mini-led .dot {
+            width: 7px; height: 7px;
+            border-radius: 50%;
+            background: var(--ink-mid);
+            opacity: 0.3;
+        }
+        .scope .top-row .mini-led.on .dot {
+            background: var(--scope-phos);
+            opacity: 1;
+            box-shadow: 0 0 5px var(--scope-phos);
+        }
+        .tape .top-row .mini-led.on .dot {
+            background: var(--rec-phos);
+            opacity: 1;
+            box-shadow: 0 0 5px var(--rec-phos);
+        }
+
+        .screen {
+            position: relative;
+            border-radius: 8px;
+            padding: 8px;
+            background: linear-gradient(180deg, #1a1814 0%, #0e0c08 100%);
+            box-shadow: inset 0 2px 6px rgba(0,0,0,0.6), 0 1px 0 rgba(255,255,255,0.4);
+            box-sizing: border-box;
+        }
+        .screen-inner {
+            position: relative;
+            border-radius: 4px;
+            overflow: hidden;
+            box-shadow: inset 0 0 24px rgba(0,0,0,0.5);
+            height: 100%;
+            width: 100%;
+        }
+        .scope .screen-inner { background: var(--scope-bg); }
+        .tape  .screen-inner { background: var(--rec-bg); }
+
+        .screen canvas, .screen .three-host {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .screen .three-host {
+            position: relative;
+            cursor: grab;
+        }
+        .screen .three-host.dragging { cursor: grabbing; }
+        .screen-inner::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: repeating-linear-gradient(0deg, transparent 0px, transparent 2px, rgba(0,0,0,0.18) 2px, rgba(0,0,0,0.18) 3px);
+            pointer-events: none;
+            border-radius: 4px;
+        }
+
+        .screen-label {
+            position: absolute;
+            font-family: 'VT323', monospace;
+            font-size: 14px;
+            letter-spacing: 0.6px;
+            pointer-events: none;
+            z-index: 2;
+        }
+        .scope .screen-label { color: var(--scope-phos); text-shadow: 0 0 4px rgba(127,229,88,0.5); }
+        .tape  .screen-label { color: var(--rec-phos);  text-shadow: 0 0 4px rgba(240,192,64,0.5); }
+
+        .scope-screen { height: 280px; }
+        .tape-screen  { height: 220px; }
+
+        .tape-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px dashed rgba(0,0,0,0.18);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 9px;
+            letter-spacing: 0.8px;
+            color: var(--ink-mid);
+            text-transform: uppercase;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .tape-footer .seg { display: flex; align-items: center; gap: 6px; }
+        .tape-footer .seg .acc { color: var(--ink); font-weight: 700; }
+
+        @media (max-width: 800px) {
+            body { padding: 18px 8px 36px; }
+            .module-header { padding: 12px 18px 8px 18px; }
+            .instrument .chassis,
+            .display .chassis { padding: 14px 18px; }
+            .control-strip {
+                grid-template-columns: 1fr 1fr;
+                gap: 14px;
+                row-gap: 18px;
+            }
+            .mode-rocker { grid-column: span 2; justify-self: start; }
+            .knob, .knob-wrap { width: 48px; height: 48px; }
+            .knob .indicator { transform-origin: 50% 20px; }
+            .draw-canvas { height: 220px; }
+            .scope-screen { height: 220px; }
+            .tape-screen  { height: 180px; }
+            .display .top-row { gap: 12px; }
+        }
+        @media (max-width: 520px) {
+            .draw-canvas { height: 180px; }
+            .knob, .knob-wrap { width: 42px; height: 42px; }
+            .knob .indicator { transform-origin: 50% 17px; }
+            .knob .cap { inset: 6px; }
+            .patch-jack { min-width: 44px; }
+            .patch-jack .socket { width: 18px; height: 18px; }
+            .transport { flex-wrap: wrap; }
+            .trans-btn { padding: 10px 14px; min-width: 56px; }
+        }
+
+        /* MOBILE LAYOUT: rack collapses to a vertical stack of full-width modules */
+        @media (max-width: 800px) {
+            .rack-shell { overflow-x: visible; padding: 0 12px; }
+            .rack {
+                width: 100%; height: auto; min-height: 0;
+                display: flex; flex-direction: column; gap: 18px;
+            }
+            .module {
+                position: relative !important;
+                transform: none !important;
+                width: auto !important;
+                max-width: 100%;
+            }
+            .module-header, .module-header:active { cursor: default; }
+            .cable-overlay { display: none; }
+            .control-strip { flex-wrap: wrap; }
+        }
+
+        .start-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15,18,12,0.78);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+        .start-card {
+            background: var(--cream);
+            border-radius: 12px;
+            padding: 28px 36px 24px;
+            text-align: center;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.65), 0 18px 40px rgba(0,0,0,0.45);
+            max-width: 380px;
+            margin: 0 16px;
+        }
+        .start-card .h {
+            font-size: 18px;
+            font-weight: 800;
+            letter-spacing: 0.2px;
+            color: var(--ink);
+            margin-bottom: 6px;
+        }
+        .start-card .s {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1.6px;
+            color: var(--ink-mid);
+            text-transform: uppercase;
+            margin-bottom: 18px;
+        }
+        .start-card p {
+            font-size: 13px;
+            line-height: 1.55;
+            color: var(--ink-soft);
+            margin-bottom: 20px;
+        }
+        .start-card button {
+            background: var(--ink);
+            color: var(--te-yellow);
+            border: none;
+            padding: 12px 22px;
+            font-family: 'Hanken Grotesk', sans-serif;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 2px;
+            border-radius: 6px;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+
+        /* ===== STANDING CANVAS additions ===== */
+        .module-header .serial {
+            margin-left: auto;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 9px; letter-spacing: 0.8px;
+            color: var(--ink-mid); text-transform: uppercase;
+            text-align: right;
+        }
+        #dp04 { width: 222px; }
+        .registry .chassis { padding: 14px 18px 16px; position: relative; z-index: 1; }
+        .registry .count-lcd {
+            background: #000; border-radius: 6px; padding: 9px 12px;
+            display: flex; justify-content: space-between; align-items: baseline;
+            font-family: 'VT323', monospace; font-size: 22px; color: #F0C040;
+            text-shadow: 0 0 4px rgba(240,192,64,0.55);
+            box-shadow: inset 0 2px 5px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.30);
+            margin-bottom: 12px;
+        }
+        .registry .count-lcd .key {
+            font-family: 'Hanken Grotesk', sans-serif; font-size: 9px; font-weight: 800;
+            letter-spacing: 1.6px; color: rgba(240,192,64,0.7); text-transform: uppercase;
+        }
+        .registry .list-label {
+            font-size: 8px; font-weight: 700; letter-spacing: 1.8px;
+            color: var(--ink-mid); text-transform: uppercase; margin-bottom: 4px;
+        }
+        .name-list { max-height: 268px; overflow-y: auto; scrollbar-width: thin; }
+        .name-row {
+            font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--ink-soft);
+            padding: 4px 2px; border-bottom: 1px dashed rgba(0,0,0,0.10);
+            overflow-wrap: anywhere;
+        }
+        .name-row.me { color: var(--ink); font-weight: 700; }
+        .name-row.pending { opacity: 0.5; }
+        .name-empty { font-family: 'EB Garamond', Georgia, serif; font-style: italic; font-size: 13px; color: var(--ink-mid); padding: 6px 2px; }
+        .registry .more-btn, .registry .past a {
+            font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.8px;
+            text-transform: uppercase; color: var(--ink-mid); background: none; border: 0;
+            padding: 8px 2px 0; cursor: pointer; text-decoration: underline; display: inline-block;
+        }
+        .registry .past { margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(0,0,0,0.18); }
+        .registry .past a { padding: 2px 8px 2px 0; }
+        .join-card { max-width: 420px; text-align: left; }
+        .join-card .h, .join-card .s { text-align: left; }
+        .join-statement {
+            font-family: 'EB Garamond', Georgia, serif; font-style: italic;
+            font-size: 16px !important; line-height: 1.5 !important; color: var(--ink-soft);
+            padding-bottom: 14px; border-bottom: 1px solid rgba(0,0,0,0.08); margin-bottom: 14px !important;
+        }
+        .join-label { display: block; font-size: 8px; font-weight: 800; letter-spacing: 1.8px; text-transform: uppercase; color: var(--ink-mid); margin-bottom: 6px; }
+        #nameInput {
+            width: 100%; font-family: 'Hanken Grotesk', sans-serif; font-size: 16px; font-weight: 500;
+            padding: 11px 12px; border-radius: 6px; border: 0; color: var(--ink);
+            background: var(--cream-deep); box-shadow: inset 0 1px 2px rgba(0,0,0,0.18), 0 1px 0 rgba(255,255,255,0.4);
+        }
+        #nameInput:focus-visible, .start-card button:focus-visible, .draw-canvas:focus-visible { outline: 2px solid #50C8E6; outline-offset: 2px; }
+        .join-hint { font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--ink-mid); margin: 6px 0 12px; }
+        .join-error { font-size: 12px; font-weight: 700; color: #D43030; min-height: 16px; margin-bottom: 6px; }
+        .join-card .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .start-card button.look-btn { background: var(--cream-deep); color: var(--ink); box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 1px 2px rgba(0,0,0,0.18); }
+        .join-small { font-size: 11px !important; line-height: 1.45 !important; color: var(--ink-mid); margin: 14px 0 0 !important; padding-top: 12px; border-top: 1px dashed rgba(0,0,0,0.18); }
+        .join-small a { color: inherit; }
+        #joinBtn { background: var(--ink); color: var(--te-yellow); }
+        [hidden] { display: none !important; }
+        /* Inside the guide the page is as tall as its contents, so a centred card
+           would sit far below the reader. Pin the cards near the top instead. */
+        .embedded .start-overlay, .embedded .manual-overlay { align-items: flex-start; padding-top: 56px; }
+        .embedded .manual-card { max-height: none; }
+        @media (max-width: 520px) { .votes-counter .wide-only { display: none; } }
+        @media (max-width: 800px) {
+            .name-list { max-height: 220px; }
+            .module-header .serial { display: none; }
+            .status-strip { display: none; }
+        }
+    </style>
+</head>
+<body>
+
+<a class="home-link" href="index.html">← HOME</a>
+
+<button class="manual-toggle" id="manualToggle" aria-label="Open manual">
+    <span class="qmark">?</span><span>manual</span>
+</button>
+
+<div class="manual-overlay" id="manualOverlay" role="dialog" aria-modal="true" aria-labelledby="manualHeading">
+    <div class="manual-card">
+        <button class="manual-close" id="manualClose" aria-label="Close">×</button>
+        <div class="manual-header" id="manualHeading">
+            <span class="model">MI·CANVAS</span>
+            <span class="model-name">the standing canvas · manual</span>
+        </div>
+        <div class="manual-body">
+            <p class="intro">One shared canvas, open to everyone who finds it. Each person adds their name and places one touch. What you see and hear is what all of us have made so far.</p>
+
+            <h3>How to play</h3>
+            <ol>
+                <li>Join with your name. It is added to the registry of co-authors.</li>
+                <li>Touch the canvas once. That is your vote on where sound should go, and it cannot be moved.</li>
+                <li>Drag the WATER fader (on the SCOPE module) up to hear only the places where many people agree. The water changes what you hear, not the canvas itself.</li>
+                <li>Press <b>SCAN</b> to play the canvas as a left-to-right score.</li>
+            </ol>
+
+            <h3>Controls</h3>
+            <div class="ctrl"><span class="k">Voice</span><span><b>Sine</b>, <b>bell</b>, or <b>strings</b>: the timbre used when the score plays.</span></div>
+            <div class="ctrl"><span class="k">Water</span><span>A threshold of agreement. At zero, every touch counts; at full, only the strongest peak is represented.</span></div>
+            <div class="ctrl"><span class="k">Ring</span><span>The cyan ring on the canvas marks your own touch.</span></div>
+
+            <h3>What this demonstrates</h3>
+            <p>The single-player <a href="miro.html">Miro</a> lets you scribble alone. Here the rule is one person, one touch, and the crowd is real. The canvas stays open for a sitting. When a sitting closes it is kept, with its date and the names of everyone who touched it, and a new one opens. Each sitting is a piece of music with as many authors as it has touches.</p>
+            <p>One touch per person is kept by your browser and is an honor system with a few guards on it.</p>
+        </div>
+    </div>
+</div>
+
+<div class="start-overlay" id="startOverlay">
+    <div class="start-card join-card" role="dialog" aria-labelledby="joinHead">
+        <div class="h" id="joinHead">MI·CANVAS</div>
+        <div class="s" id="joinSub">the standing canvas</div>
+        <p class="join-statement" id="joinStatement">You are about to help compose a piece of music. Your touch on the canvas will become part of a collective composition, and you will be registered as one of its co-authors.</p>
+        <div id="joinForm">
+            <label class="join-label" for="nameInput">your name</label>
+            <input type="text" id="nameInput" placeholder="Full name" autocomplete="name" maxlength="60">
+            <div class="join-hint">as it will appear in the credits</div>
+        </div>
+        <div class="join-error" id="joinError" role="alert"></div>
+        <div class="row">
+            <button id="startBtn">join as co-author</button>
+            <button id="lookBtn" class="look-btn">just look</button>
+        </div>
+        <p class="join-small" id="joinSmall">By joining, you agree that your touch contributes to a collectively authored work. Your name and the place you touched are stored and shown publicly on this page.</p>
+    </div>
+</div>
+
+<div class="rack-shell">
+<div class="rack" id="rack">
+    <svg class="cable-overlay" id="cableOverlay"></svg>
+
+    <!-- DP—01 INSTRUMENT -->
+    <section class="module instrument" id="dp01" data-x="260" data-y="20" style="transform: translate(260px, 20px);">
+        <header class="module-header">
+            <span class="model">MI·01</span>
+            <span class="model-name">the standing canvas</span>
+            <span class="serial" id="sittingInfo">connecting</span>
+        </header>
+        <div class="chassis">
+
+            <div class="control-strip">
+                <div class="mode-rocker" id="modeRocker">
+                    <button class="rocker-btn active" data-mode="sine">sine</button>
+                    <button class="rocker-btn" data-mode="bells">bell</button>
+                    <button class="rocker-btn" data-mode="strings">strg</button>
+                </div>
+                <div class="votes-counter">
+                    <span class="k">touches</span>
+                    <span class="v" id="lcdVotes">0</span>
+                    <span class="sep">/</span>
+                    <span class="k">co-authors</span>
+                    <span class="v" id="lcdAuthors">0</span>
+                    <span class="sep wide-only">/</span>
+                    <span class="k wide-only">cells above water</span>
+                    <span class="v wide-only" id="lcdAbove">000</span>
+                </div>
+            </div>
+
+            <div class="composition">
+                <div class="canvas-wrap" id="canvasWrap">
+                    <canvas class="draw-canvas" id="drawCanvas" tabindex="0" role="application" aria-label="The shared canvas. Arrow keys move a cursor; Enter places your one touch."></canvas>
+                    <div class="draw-prompt" id="drawPrompt">connecting to the canvas</div>
+                </div>
+            </div>
+
+            <div class="transport">
+                <button class="trans-btn" id="playBtn"><span class="led"></span>▶ SCAN</button>
+                <button class="trans-btn" id="stopBtn"><span class="led"></span>■ STOP</button>
+                <div class="transport-rule"></div>
+                <div class="status-strip" id="statusStrip" role="status"></div>
+                <div class="transport-rule"></div>
+                <button class="trans-btn" id="joinBtn"><span class="led"></span>JOIN</button>
+            </div>
+
+            <div class="output-jacks" id="patchOuts">
+                <div class="patch-jack out lit" data-id="scope-out">
+                    <div class="socket"></div>
+                    <div class="label">scope out</div>
+                </div>
+                <div class="patch-jack out lit" data-id="tape-out">
+                    <div class="socket"></div>
+                    <div class="label">tape out</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- DP—02 SCOPE (3D wireframe terrain) -->
+    <section class="module display scope" id="dp02" data-x="60" data-y="510" style="transform: translate(60px, 510px);">
+        <header class="module-header">
+            <span class="model">MI·02</span>
+            <span class="model-name">scope</span>
+        </header>
+        <div class="chassis">
+            <div class="top-row">
+                <div class="in-jack" id="scopeInJack">
+                    <div class="patch-jack lit"><div class="socket"></div></div>
+                    <div class="label">in · from MI·01</div>
+                </div>
+                <div class="meta">VIEW · <span class="acc">3D WIREFRAME</span></div>
+                <div class="meta">PEAK · <span class="acc" id="scopePeak">0.0</span></div>
+                <div class="meta">DRAG TO ROTATE</div>
+                <div class="mini-led on" id="scopeLive">
+                    <div class="dot"></div>
+                    <span>signal</span>
+                </div>
+            </div>
+
+            <div class="screen-and-fader">
+                <div class="screen scope-screen">
+                    <div class="screen-inner">
+                        <div class="three-host" id="threeHost"></div>
+                        <div class="screen-label" style="top:8px; left:10px;">TERRAIN · 3D</div>
+                        <div class="screen-label" style="top:8px; right:10px;" id="scopeReadout">— —</div>
+                    </div>
+                </div>
+                <div class="scope-water water-fader-wrap">
+                    <div class="water-fader-label">water</div>
+                    <div class="water-fader" id="waterFader">
+                        <div class="water-fader-fill" id="waterFill"></div>
+                        <div class="water-fader-ticks">
+                            <span></span><span></span><span></span><span></span>
+                            <span></span><span></span><span></span><span></span>
+                            <span></span><span></span><span></span>
+                        </div>
+                        <div class="water-fader-handle" id="waterHandle"></div>
+                    </div>
+                    <div class="water-fader-value" id="lcdWater">0%</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- DP—03 TAPE (sonification score) -->
+    <section class="module display tape" id="dp03" data-x="640" data-y="510" style="transform: translate(640px, 510px);">
+        <header class="module-header">
+            <span class="model">MI·03</span>
+            <span class="model-name">tape</span>
+        </header>
+        <div class="chassis">
+            <div class="top-row">
+                <div class="in-jack" id="tapeInJack">
+                    <div class="patch-jack lit"><div class="socket"></div></div>
+                    <div class="label">in · from MI·01</div>
+                </div>
+                <div class="meta">SCALE · <span class="acc">A MIN</span></div>
+                <div class="meta">SCAN · <span class="acc" id="tapeScan">10S</span></div>
+                <div class="mini-led" id="tapeRec">
+                    <div class="dot"></div>
+                    <span id="tapeRecLabel">stand by</span>
+                </div>
+            </div>
+
+            <div class="screen tape-screen">
+                <div class="screen-inner">
+                    <canvas id="tapeCanvas"></canvas>
+                    <div class="screen-label" style="top:8px; left:10px;">SCORE · ROLL</div>
+                    <div class="screen-label" style="top:8px; right:10px;" id="tapePos">0.0S / 10S</div>
+                </div>
+            </div>
+
+            <div class="tape-footer">
+                <div class="seg">notes light up as the scan reaches each column</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- MI·04 REGISTRY (everyone who has joined this sitting) -->
+    <section class="module registry" id="dp04" data-x="1000" data-y="20" style="transform: translate(1000px, 20px);">
+        <header class="module-header">
+            <span class="model">MI·04</span>
+            <span class="model-name">registry</span>
+        </header>
+        <div class="chassis">
+            <div class="count-lcd"><span class="key">co-authors</span><span id="regCount">0</span></div>
+            <div class="list-label">newest first</div>
+            <div class="name-list" id="nameList"><div class="name-empty">Nobody yet. Be the first.</div></div>
+            <button class="more-btn" id="moreBtn" hidden>show earlier names</button>
+            <div class="past" id="pastBox" hidden></div>
+        </div>
+    </section>
+
+</div>
+</div>
+
+<script>
+(function() {
+    'use strict';
+
+    // ============== CONSTANTS ==============
+    var GRID_COLS = 64;
+    var GRID_ROWS = 24;
+    var TOUCH_RADIUS = 3;
+    var TOUCH_INTENSITY = 1.0;
+    var SCAN_DURATION = 10; // seconds
+    var SCALE_AMIN = [110.00, 130.81, 146.83, 164.81, 196.00,
+                      220.00, 261.63, 293.66, 329.63, 392.00,
+                      440.00, 523.25, 587.33, 659.25, 783.99, 880.00];
+    var SCALE_NAMES = ['A2','C3','D3','E3','G3','A3','C4','D4','E4','G4','A4','C5','D5','E5','G5','A5'];
+
+    // ============== STATE ==============
+    var soundType = 'sine';
+    var waterLevel = 0;
+    var grid = new Float32Array(GRID_COLS * GRID_ROWS);
+    var colorSeeds = new Float32Array(GRID_COLS * GRID_ROWS);
+    // The blobs get their shapes from fixed seeds, so everyone sees the same painting.
+    for (var i = 0; i < colorSeeds.length; i++) { var sd = Math.sin(i * 12.9898 + 78.233) * 43758.5453; colorSeeds[i] = sd - Math.floor(sd); }
+    var maxIntensity = 0;
+    var voteCount = 0;
+    var scanProgress = -1;     // -1 = not scanning, 0..1 = active
+    var sonifying = false;
+    var audioCtx = null;
+    var scanAnimStart = 0;
+    var animFrame = null;
+    var scanMaster = null;     // output gain of the scan in progress
+    var scanTimer = null;      // look-ahead note scheduler
+
+    // ============== DOM ==============
+    var modeRocker = document.getElementById('modeRocker');
+    var modeBtns = modeRocker.querySelectorAll('.rocker-btn');
+    var lcdVotes = document.getElementById('lcdVotes');
+    var lcdAbove = document.getElementById('lcdAbove');
+    var playBtn = document.getElementById('playBtn');
+    var stopBtn = document.getElementById('stopBtn');
+    var canvasWrap = document.getElementById('canvasWrap');
+    var drawCanvas = document.getElementById('drawCanvas');
+    var tapeCanvas = document.getElementById('tapeCanvas');
+    var threeHost = document.getElementById('threeHost');
+    var startOverlay = document.getElementById('startOverlay');
+    var startBtn = document.getElementById('startBtn');
+    var scopePeak = document.getElementById('scopePeak');
+    var scopeReadout = document.getElementById('scopeReadout');
+    var scopeLive = document.getElementById('scopeLive');
+    var tapeRec = document.getElementById('tapeRec');
+    var tapeRecLabel = document.getElementById('tapeRecLabel');
+    var tapePos = document.getElementById('tapePos');
+
+    function pad3(n) { return ('000' + n).slice(-3); }
+
+    // ============== WATER FADER ==============
+    var waterFader = document.getElementById('waterFader');
+    var waterHandle = document.getElementById('waterHandle');
+    var waterFill = document.getElementById('waterFill');
+    var lcdWater = document.getElementById('lcdWater');
+
+    function setWaterLevel(v) {
+        waterLevel = Math.max(0, Math.min(1, v));
+        var pct = Math.round(waterLevel * 100);
+        // fill height
+        waterFill.style.height = (waterLevel * 100) + '%';
+        // handle position: 0 = bottom, 1 = top of fader
+        waterHandle.style.bottom = (waterLevel * 100) + '%';
+        lcdWater.textContent = pct + '%';
+        waterFader.setAttribute('aria-valuenow', pct);
+        waterFader.setAttribute('aria-valuetext', pct + ' percent');
+        updateAboveCount();
+        render2D();
+        updateTerrainColors();
+        drawTape();
+    }
+
+    (function attachWaterFader() {
+        var dragging = false;
+        function setFromY(clientY) {
+            var rect = waterFader.getBoundingClientRect();
+            // y=0 at top of fader, y=rect.height at bottom
+            // water level inverted: top = 100%, bottom = 0%
+            var y = clientY - rect.top;
+            var f = 1 - (y / rect.height);
+            setWaterLevel(f);
+        }
+        waterFader.addEventListener('pointerdown', function(e) {
+            dragging = true;
+            try { waterFader.setPointerCapture(e.pointerId); } catch(_) {}
+            setFromY(e.clientY);
+            e.preventDefault();
+        });
+        waterFader.addEventListener('pointermove', function(e) {
+            if (!dragging) return;
+            setFromY(e.clientY);
+        });
+        var up = function() { dragging = false; };
+        waterFader.addEventListener('pointerup', up);
+        waterFader.addEventListener('pointercancel', up);
+        waterFader.addEventListener('lostpointercapture', up);
+        waterFader.addEventListener('dblclick', function() { setWaterLevel(0); });
+        waterFader.tabIndex = 0;
+        waterFader.setAttribute('role', 'slider');
+        waterFader.setAttribute('aria-label', 'Water level');
+        waterFader.setAttribute('aria-orientation', 'vertical');
+        waterFader.addEventListener('keydown', function(e) {
+            var step = e.shiftKey ? 0.10 : 0.02;
+            if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { setWaterLevel(waterLevel + step); e.preventDefault(); }
+            else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { setWaterLevel(waterLevel - step); e.preventDefault(); }
+            else if (e.key === 'Home') { setWaterLevel(0); e.preventDefault(); }
+            else if (e.key === 'End') { setWaterLevel(1); e.preventDefault(); }
+        });
+        // initialize
+        setWaterLevel(0);
+    })();
+
+    // ============== MODE ROCKER ==============
+    modeBtns.forEach(function(b) {
+        b.addEventListener('click', function() {
+            modeBtns.forEach(function(x) { x.classList.remove('active'); });
+            b.classList.add('active');
+            soundType = b.dataset.mode;
+        });
+    });
+
+    // ============== CANVAS HELPERS ==============
+    function setupCanvas(c) {
+        var dpr = window.devicePixelRatio || 1;
+        var rect = c.getBoundingClientRect();
+        c.width  = Math.floor(rect.width  * dpr);
+        c.height = Math.floor(rect.height * dpr);
+        var ctx = c.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { ctx: ctx, w: rect.width, h: rect.height };
+    }
+
+    // ============== DRAW CANVAS ==============
+    function gridIdx(c, r) { return r * GRID_COLS + c; }
+
+    // Add one person's touch at a grid cell. The same sum the server keeps.
+    function applyCell(col, row) {
+        for (var dy = -TOUCH_RADIUS; dy <= TOUCH_RADIUS; dy++) {
+            for (var dx = -TOUCH_RADIUS; dx <= TOUCH_RADIUS; dx++) {
+                var c = col + dx, r = row + dy;
+                if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_ROWS) continue;
+                var dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist > TOUCH_RADIUS) continue;
+                var idx = gridIdx(c, r);
+                grid[idx] += TOUCH_INTENSITY * Math.exp(-(dist * dist) / (TOUCH_RADIUS * 0.6));
+                if (grid[idx] > maxIntensity) maxIntensity = grid[idx];
+            }
+        }
+    }
+
+    function addTouch(cx, cy) {
+        var rect = drawCanvas.getBoundingClientRect();
+        var cellW = rect.width / GRID_COLS;
+        var cellH = rect.height / GRID_ROWS;
+        var col = Math.floor(cx / cellW);
+        var row = Math.floor(cy / cellH);
+
+        for (var dy = -TOUCH_RADIUS; dy <= TOUCH_RADIUS; dy++) {
+            for (var dx = -TOUCH_RADIUS; dx <= TOUCH_RADIUS; dx++) {
+                var c = col + dx;
+                var r = row + dy;
+                if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_ROWS) continue;
+                var dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist > TOUCH_RADIUS) continue;
+                var falloff = Math.exp(-(dist * dist) / (TOUCH_RADIUS * 0.6));
+                var idx = gridIdx(c, r);
+                grid[idx] += TOUCH_INTENSITY * falloff;
+                if (grid[idx] > maxIntensity) maxIntensity = grid[idx];
+            }
+        }
+        voteCount++;
+        canvasWrap.classList.add('has-marks');
+    }
+
+    function drawBlob(ctx, cx, cy, r, seed1, seed2) {
+        ctx.beginPath();
+        var pts = 6 + Math.floor(seed1 * 4);
+        for (var i = 0; i <= pts; i++) {
+            var a = (i / pts) * Math.PI * 2;
+            var rv = r * (0.85 + (((seed1 * 7 + i * 13) % 1) * 0.30));
+            var x = cx + Math.cos(a) * rv;
+            var y = cy + Math.sin(a) * rv;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+    }
+
+    function render2D() {
+        var s = setupCanvas(drawCanvas);
+        var ctx = s.ctx, W = s.w, H = s.h;
+        var cellW = W / GRID_COLS;
+        var cellH = H / GRID_ROWS;
+        ctx.clearRect(0, 0, W, H);
+
+        // Miró cerulean texture: irregular patches of lighter and darker blue
+        // (canvas already has --canvas-blue background; we paint variation on top)
+        for (var t = 0; t < 32; t++) {
+            var seed = colorSeeds[t * 7 + 1] || 0.5;
+            var px = ((colorSeeds[t * 13] || 0.5) * W);
+            var py = ((colorSeeds[t * 13 + 7] || 0.5) * H);
+            var pw = 30 + ((colorSeeds[t * 13 + 1] || 0.5) * 80);
+            var ph = 20 + ((colorSeeds[t * 13 + 2] || 0.5) * 60);
+            ctx.fillStyle = seed > 0.5 ? 'rgba(21,144,216,0.04)' : 'rgba(14,106,168,0.05)';
+            ctx.fillRect(px, py, pw, ph);
+        }
+
+        for (var r = 0; r < GRID_ROWS; r++) {
+            if (maxIntensity === 0) break;
+            for (var c = 0; c < GRID_COLS; c++) {
+                var idx = gridIdx(c, r);
+                var val = grid[idx];
+                if (val <= 0) continue;
+                var norm = val / maxIntensity;
+                if (norm < waterLevel) continue;
+
+                var seed1 = colorSeeds[idx];
+                var seed2 = colorSeeds[(idx + 13) % colorSeeds.length];
+                var minR = cellW * 0.30;
+                var maxR = cellW * 3.5;
+                var radius = minR + (maxR - minR) * Math.pow(norm, 0.6);
+                var cx = c * cellW + cellW / 2 + (seed1 - 0.5) * cellW * 0.4;
+                var cy = r * cellH + cellH / 2 + (seed2 - 0.5) * cellH * 0.4;
+
+                // Black blobs (Bleu II style) with intensity-modulated alpha
+                var alpha = 0.55 + 0.40 * Math.pow(norm, 0.5);
+                ctx.fillStyle = 'rgba(8,8,12,' + alpha + ')';
+                drawBlob(ctx, cx, cy, radius, seed1, seed2);
+                ctx.fill();
+
+                if (norm > 0.5) {
+                    ctx.save();
+                    ctx.globalAlpha = 0.18 * norm;
+                    ctx.fillStyle = '#000';
+                    drawBlob(ctx, cx + radius * 0.10, cy + radius * 0.15, radius * 1.05, seed1, seed2);
+                    ctx.fill();
+                    ctx.restore();
+                }
+            }
+        }
+
+        // your own touch, ringed in cyan (and the keyboard cursor, dashed)
+        if (you && you.touched) {
+            ctx.save();
+            ctx.strokeStyle = '#7FE0F5'; ctx.lineWidth = 2;
+            ctx.shadowColor = 'rgba(80,200,230,0.9)'; ctx.shadowBlur = 8;
+            ctx.beginPath(); ctx.arc((you.col + 0.5) * cellW, (you.row + 0.5) * cellH, cellW * 1.6, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+        }
+        if (kbCursor && you && !you.touched) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
+            ctx.beginPath(); ctx.arc((kbCursor.col + 0.5) * cellW, (kbCursor.row + 0.5) * cellH, cellW * 1.6, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+        }
+
+        // scan line — bright on blue
+        if (scanProgress >= 0 && scanProgress <= 1) {
+            var sx = scanProgress * W;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(sx, 0); ctx.lineTo(sx, H);
+            ctx.stroke();
+            ctx.restore();
+        }
+    }
+
+    // One touch each. A press on the canvas places it; there is no dragging.
+    var you = null;            // { name, touched, col, row } once joined
+    var kbCursor = null;       // keyboard cursor, before the touch is placed
+    var viewOnly = false;      // true when looking at a closed sitting
+    function tryTouch(col, row) {
+        if (viewOnly) { say('CLOSED', 'this sitting is finished'); return; }
+        if (!you) { openJoin(); return; }
+        if (you.touched) { say('PLACED', 'your touch is the ringed one'); return; }
+        if (locked) { say('RESTING', 'the canvas is paused for now'); return; }
+        if (!send({ t: 'touch', col: col, row: row })) say('OFFLINE', 'not connected, try again in a moment');
+    }
+    drawCanvas.addEventListener('pointerdown', function(e) {
+        var rect = drawCanvas.getBoundingClientRect();
+        var col = Math.floor((e.clientX - rect.left) / (rect.width / GRID_COLS));
+        var row = Math.floor((e.clientY - rect.top) / (rect.height / GRID_ROWS));
+        col = Math.max(0, Math.min(GRID_COLS - 1, col)); row = Math.max(0, Math.min(GRID_ROWS - 1, row));
+        tryTouch(col, row);
+        e.preventDefault();
+    });
+    drawCanvas.addEventListener('keydown', function(e) {
+        if (!you || you.touched || viewOnly) return;
+        if (!kbCursor) kbCursor = { col: GRID_COLS >> 1, row: GRID_ROWS >> 1 };
+        var step = e.shiftKey ? 5 : 1;
+        if (e.key === 'ArrowLeft') kbCursor.col = Math.max(0, kbCursor.col - step);
+        else if (e.key === 'ArrowRight') kbCursor.col = Math.min(GRID_COLS - 1, kbCursor.col + step);
+        else if (e.key === 'ArrowUp') kbCursor.row = Math.max(0, kbCursor.row - step);
+        else if (e.key === 'ArrowDown') kbCursor.row = Math.min(GRID_ROWS - 1, kbCursor.row + step);
+        else if (e.key === 'Enter' || e.key === ' ') { tryTouch(kbCursor.col, kbCursor.row); e.preventDefault(); return; }
+        else return;
+        e.preventDefault();
+        render2D();
+    });
+
+    function afterEdit() {
+        lcdVotes.textContent = String(voteCount);
+        canvasWrap.classList.toggle('has-marks', voteCount > 0 && !!(you && you.touched || !you || viewOnly));
+        scopePeak.textContent = maxIntensity.toFixed(1);
+        updateAboveCount();
+        render2D();
+        updateTerrainHeights();
+        drawTape();
+        playBtn.disabled = (voteCount === 0);
+    }
+
+    function updateAboveCount() {
+        var n = 0;
+        if (maxIntensity > 0) {
+            for (var i = 0; i < grid.length; i++) {
+                var nv = grid[i] / maxIntensity;
+                if (grid[i] > 0 && nv >= waterLevel) n++;
+            }
+        }
+        lcdAbove.textContent = pad3(Math.min(999, n));
+    }
+
+    // ============== THREE.JS TERRAIN ==============
+    var scene, camera, renderer, mesh, geom, waterMesh, scanMesh, scanMat, waterMat;
+    var spherical = { theta: 0, phi: 1.05, radius: 11 };
+    function updateCamera() {
+        camera.position.x = spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta);
+        camera.position.y = spherical.radius * Math.cos(spherical.phi);
+        camera.position.z = spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta);
+        camera.lookAt(0, 0, 0);
+    }
+
+    function buildThree() {
+        var rect = threeHost.getBoundingClientRect();
+        var W = rect.width, H = rect.height;
+        scene = new THREE.Scene();
+        camera = new THREE.PerspectiveCamera(45, W / H, 0.1, 1000);
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(W, H);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setClearColor(0x0E160C, 1);
+        threeHost.appendChild(renderer.domElement);
+
+        var planeW = 12, planeD = 5;
+        geom = new THREE.PlaneGeometry(planeW, planeD, GRID_COLS - 1, GRID_ROWS - 1);
+        geom.rotateX(-Math.PI / 2);
+
+        var mat = new THREE.MeshBasicMaterial({
+            color: 0x7FE558,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.85,
+            vertexColors: true
+        });
+        var colorCount = geom.attributes.position.count;
+        var colors = new Float32Array(colorCount * 3);
+        for (var i = 0; i < colorCount; i++) {
+            colors[i*3]     = 0.20;
+            colors[i*3 + 1] = 0.55;
+            colors[i*3 + 2] = 0.18;
+        }
+        geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        mesh = new THREE.Mesh(geom, mat);
+        scene.add(mesh);
+
+        // scan plane
+        var scanGeom = new THREE.PlaneGeometry(0.04, 8);
+        scanMat = new THREE.MeshBasicMaterial({
+            color: 0xbef580, transparent: true, opacity: 0, side: THREE.DoubleSide
+        });
+        scanMesh = new THREE.Mesh(scanGeom, scanMat);
+        scanMesh.position.set(-planeW / 2, 2, 0);
+        scene.add(scanMesh);
+
+        // water plane
+        var waterGeom = new THREE.PlaneGeometry(planeW * 1.3, planeD * 1.3);
+        waterGeom.rotateX(-Math.PI / 2);
+        waterMat = new THREE.MeshBasicMaterial({
+            color: 0x1e3a14, transparent: true, opacity: 0, side: THREE.DoubleSide
+        });
+        waterMesh = new THREE.Mesh(waterGeom, waterMat);
+        scene.add(waterMesh);
+
+        updateCamera();
+        updateTerrainHeights();
+        renderThree();
+
+        // orbit controls
+        var dragging = false, prevX = 0, prevY = 0;
+        var down = function(x, y) { dragging = true; prevX = x; prevY = y; threeHost.classList.add('dragging'); };
+        var move = function(x, y) {
+            if (!dragging) return;
+            var dx = x - prevX, dy = y - prevY;
+            spherical.theta += dx * 0.005;
+            spherical.phi = Math.max(0.2, Math.min(Math.PI * 0.48, spherical.phi + dy * 0.005));
+            prevX = x; prevY = y;
+            updateCamera();
+            renderThree();
+        };
+        var up = function() { dragging = false; threeHost.classList.remove('dragging'); };
+        renderer.domElement.addEventListener('mousedown', function(e) { down(e.clientX, e.clientY); });
+        renderer.domElement.addEventListener('mousemove', function(e) { move(e.clientX, e.clientY); });
+        window.addEventListener('mouseup', up);
+        renderer.domElement.addEventListener('touchstart', function(e) {
+            if (e.touches[0]) down(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: true });
+        renderer.domElement.addEventListener('touchmove', function(e) {
+            if (e.touches[0]) move(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: true });
+        renderer.domElement.addEventListener('touchend', up, { passive: true });
+
+        // resize handling
+        window.addEventListener('resize', function() {
+            var rr = threeHost.getBoundingClientRect();
+            renderer.setSize(rr.width, rr.height);
+            camera.aspect = rr.width / rr.height;
+            camera.updateProjectionMatrix();
+            renderThree();
+        });
+    }
+
+    function updateTerrainHeights() {
+        if (!geom) return;
+        var positions = geom.attributes.position;
+        var heightScale = 3.5;
+        for (var r = 0; r < GRID_ROWS; r++) {
+            for (var c = 0; c < GRID_COLS; c++) {
+                var vi = r * GRID_COLS + c;
+                var val = grid[vi];
+                var norm = maxIntensity > 0 ? val / maxIntensity : 0;
+                positions.setY(vi, norm * heightScale);
+            }
+        }
+        positions.needsUpdate = true;
+        geom.computeVertexNormals();
+        updateTerrainColors();
+        renderThree();
+    }
+
+    function updateTerrainColors() {
+        if (!geom) return;
+        var heightScale = 3.5;
+        var waterHeight = waterLevel * heightScale;
+        var colorsAttr = geom.attributes.color;
+        var positions = geom.attributes.position;
+        for (var r = 0; r < GRID_ROWS; r++) {
+            for (var c = 0; c < GRID_COLS; c++) {
+                var vi = r * GRID_COLS + c;
+                var h = positions.getY(vi);
+                if (h > waterHeight + 0.05) {
+                    var b = 0.55 + 0.45 * Math.min(1, (h - waterHeight) / (heightScale - waterHeight + 0.01));
+                    colorsAttr.setXYZ(vi, 0.25 * b, 0.90 * b, 0.30 * b);
+                } else if (waterLevel > 0.01) {
+                    colorsAttr.setXYZ(vi, 0.10, 0.22, 0.10);
+                } else {
+                    colorsAttr.setXYZ(vi, 0.30, 0.70, 0.25);
+                }
+            }
+        }
+        colorsAttr.needsUpdate = true;
+        if (waterMat) {
+            if (waterLevel > 0.01) {
+                waterMesh.position.y = waterHeight;
+                waterMat.opacity = 0.35;
+                waterMat.color.setRGB(0.12, 0.5, 0.18);
+            } else {
+                waterMat.opacity = 0;
+            }
+        }
+        renderThree();
+    }
+
+    function renderThree() {
+        if (!renderer) return;
+        // scan
+        if (scanProgress >= 0 && scanProgress <= 1) {
+            scanMat.opacity = 0.45;
+            scanMesh.position.x = -6 + scanProgress * 12;
+        } else if (scanMat) {
+            scanMat.opacity = 0;
+        }
+        renderer.render(scene, camera);
+    }
+
+    // ============== TAPE (sonification piano-roll) ==============
+    function drawTape() {
+        var s = setupCanvas(tapeCanvas);
+        var ctx = s.ctx, W = s.w, H = s.h;
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = 'rgba(240,192,64,0.025)';
+        ctx.fillRect(0, 0, W, H);
+
+        var padTop = 28, padBot = 22, padL = 38, padR = 10;
+        var innerW = W - padL - padR;
+        var innerH = H - padTop - padBot;
+        var rows = SCALE_AMIN.length;
+        var rowH = innerH / rows;
+
+        // horizontal lines for octave anchor notes
+        ctx.strokeStyle = 'rgba(240,192,64,0.10)';
+        ctx.lineWidth = 1;
+        for (var i = 0; i < rows; i++) {
+            if (SCALE_NAMES[i].indexOf('A') === 0) {
+                var y = padTop + (rows - 1 - i) * rowH + rowH / 2;
+                ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+            }
+        }
+        // pitch labels
+        ctx.fillStyle = 'rgba(240,192,64,0.55)';
+        ctx.font = '11px JetBrains Mono, monospace';
+        ctx.textAlign = 'right';
+        ['A2','A3','A4','A5'].forEach(function(name) {
+            for (var i = 0; i < rows; i++) {
+                if (SCALE_NAMES[i] === name) {
+                    var y = padTop + (rows - 1 - i) * rowH + rowH / 2;
+                    ctx.fillText(name, padL - 6, y + 4);
+                    break;
+                }
+            }
+        });
+
+        // time tick marks
+        var totalSec = SCAN_DURATION;
+        ctx.textAlign = 'center';
+        ctx.font = '9px JetBrains Mono, monospace';
+        for (var sec = 0; sec <= totalSec; sec += 2) {
+            var fx = (sec / totalSec) * innerW;
+            var sx = padL + fx;
+            ctx.fillStyle = 'rgba(240,192,64,0.45)';
+            ctx.fillRect(sx - 0.5, H - padBot + 4, 1, 4);
+            ctx.fillText(sec + 's', sx, H - 5);
+        }
+
+        // for each grid column, find rows with intensity above water and paint pills
+        var colW = innerW / GRID_COLS;
+        var colSpan = scanProgress >= 0 ? Math.min(GRID_COLS, Math.floor(scanProgress * GRID_COLS)) : GRID_COLS;
+        // collapse canvas rows down to scale rows: row r (0..GRID_ROWS-1) maps freqIdx = round((1 - r/(rows-1)) * 15)
+        var noteIntensity = new Float32Array(GRID_COLS * rows);
+        for (var col = 0; col < GRID_COLS; col++) {
+            for (var rr = 0; rr < GRID_ROWS; rr++) {
+                var idx = rr * GRID_COLS + col;
+                var val = grid[idx];
+                if (val <= 0) continue;
+                var norm = val / (maxIntensity || 1);
+                if (norm < waterLevel) continue;
+                var freqIdx = Math.round((1 - rr / (GRID_ROWS - 1)) * (rows - 1));
+                freqIdx = Math.max(0, Math.min(rows - 1, freqIdx));
+                if (norm > noteIntensity[col * rows + freqIdx]) noteIntensity[col * rows + freqIdx] = norm;
+            }
+        }
+
+        // scanned (already played) cells: bright, unscanned: faint
+        for (var col = 0; col < GRID_COLS; col++) {
+            var played = scanProgress < 0 || col < colSpan;
+            var fxStart = padL + col * colW;
+            for (var ri = 0; ri < rows; ri++) {
+                var ni = noteIntensity[col * rows + ri];
+                if (ni <= 0) continue;
+                var py = padTop + (rows - 1 - ri) * rowH + rowH / 2;
+                var pillH = Math.max(2, rowH * 0.55);
+                var alpha = 0.4 + 0.55 * ni;
+                if (!played) alpha *= 0.18;
+                ctx.shadowColor = played ? 'rgba(240,192,64,0.85)' : 'rgba(240,192,64,0.3)';
+                ctx.shadowBlur = played ? 6 : 2;
+                ctx.fillStyle = 'rgba(240,192,64,' + alpha + ')';
+                ctx.fillRect(fxStart + 0.5, py - pillH / 2, colW - 1, pillH);
+                ctx.shadowBlur = 0;
+            }
+        }
+
+        // playhead
+        if (scanProgress >= 0 && scanProgress <= 1) {
+            var px = padL + scanProgress * innerW;
+            ctx.strokeStyle = '#fff8a8';
+            ctx.lineWidth = 1.4;
+            ctx.shadowColor = 'rgba(255,240,150,0.85)';
+            ctx.shadowBlur = 6;
+            ctx.beginPath(); ctx.moveTo(px, padTop - 4); ctx.lineTo(px, H - padBot); ctx.stroke();
+            ctx.shadowBlur = 0;
+            tapePos.textContent = (scanProgress * SCAN_DURATION).toFixed(1) + 'S / ' + SCAN_DURATION + 'S';
+        } else {
+            tapePos.textContent = '0.0S / ' + SCAN_DURATION + 'S';
+        }
+    }
+
+    // ============== AUDIO / SONIFY ==============
+    function ensureAudio(cb) {
+        if (!audioCtx) {
+            try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+            catch(e) { return; }
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume().then(function() { cb && cb(); });
+        else cb && cb();
+    }
+
+    function createVoice(ctx, type, freq, t0, colDur, vol, master, delay) {
+        if (type === 'sine') {
+            var osc = ctx.createOscillator();
+            osc.type = 'sine'; osc.frequency.value = freq;
+            var g = ctx.createGain();
+            g.gain.setValueAtTime(0, t0);
+            g.gain.linearRampToValueAtTime(vol, t0 + 0.03);
+            g.gain.setValueAtTime(vol, t0 + colDur * 0.5);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + colDur * 2.5);
+            osc.connect(g); g.connect(master); g.connect(delay);
+            osc.start(t0); osc.stop(t0 + colDur * 3);
+        } else if (type === 'bells') {
+            var partials = [1, 2.4, 3.0, 4.5, 6.2];
+            var pVols = [1, 0.5, 0.35, 0.2, 0.1];
+            for (var p = 0; p < partials.length; p++) {
+                var oscB = ctx.createOscillator();
+                oscB.type = 'sine'; oscB.frequency.value = freq * partials[p];
+                var gB = ctx.createGain();
+                var pv = vol * pVols[p];
+                gB.gain.setValueAtTime(0, t0);
+                gB.gain.linearRampToValueAtTime(pv, t0 + 0.005);
+                gB.gain.exponentialRampToValueAtTime(0.0001, t0 + colDur * (1.5 + p * 0.3));
+                oscB.connect(gB); gB.connect(master);
+                if (p === 0) gB.connect(delay);
+                oscB.start(t0); oscB.stop(t0 + colDur * 3);
+            }
+        } else { // strings
+            var oscS = ctx.createOscillator();
+            oscS.type = 'sawtooth'; oscS.frequency.value = freq;
+            var filt = ctx.createBiquadFilter();
+            filt.type = 'lowpass'; filt.frequency.value = freq * 2.5; filt.Q.value = 1;
+            var gS = ctx.createGain();
+            gS.gain.setValueAtTime(0, t0);
+            gS.gain.linearRampToValueAtTime(vol * 0.7, t0 + colDur * 0.6);
+            gS.gain.setValueAtTime(vol * 0.7, t0 + colDur);
+            gS.gain.exponentialRampToValueAtTime(0.0001, t0 + colDur * 3.5);
+            oscS.connect(filt); filt.connect(gS); gS.connect(master); gS.connect(delay);
+            oscS.start(t0); oscS.stop(t0 + colDur * 4);
+        }
+    }
+
+    function sonify() {
+        if (sonifying || voteCount === 0) return;
+        ensureAudio(function() {
+            sonifying = true;
+            playBtn.classList.add('live');
+            stopBtn.disabled = false;
+            playBtn.disabled = true;
+            tapeRec.classList.add('on');
+            tapeRecLabel.textContent = 'playing';
+            scopeLive.classList.add('on');
+
+            var ctx = audioCtx;
+            // Each scan gets its own output gain, so STOP can silence it.
+            var master = ctx.createGain(); master.gain.value = 0.2;
+            master.connect(ctx.destination);
+            var delay = ctx.createDelay(1.0); delay.delayTime.value = 0.3;
+            var fb = ctx.createGain(); fb.gain.value = 0.2;
+            var df = ctx.createBiquadFilter(); df.type = 'lowpass'; df.frequency.value = 2000;
+            delay.connect(df); df.connect(fb); fb.connect(delay); fb.connect(master);
+            scanMaster = master;
+
+            // Notes are scheduled a quarter second ahead of the scan line rather
+            // than all at once, and each column plays one voice per pitch (the
+            // strongest mark on that pitch), exactly as the score roll draws it.
+            var t0 = ctx.currentTime + 0.15;
+            var colDur = SCAN_DURATION / GRID_COLS;
+            var rows = SCALE_AMIN.length;
+            var nextCol = 0;
+            var type = soundType;
+            function scheduleAhead() {
+                if (!sonifying || scanMaster !== master) return;
+                while (nextCol < GRID_COLS && t0 + nextCol * colDur < ctx.currentTime + 0.25) {
+                    var best = new Float32Array(rows);
+                    for (var r = 0; r < GRID_ROWS; r++) {
+                        var val = grid[r * GRID_COLS + nextCol];
+                        if (val <= 0) continue;
+                        var norm = val / maxIntensity;
+                        if (norm < waterLevel) continue;
+                        var fi = Math.round((1 - r / (GRID_ROWS - 1)) * (rows - 1));
+                        fi = Math.max(0, Math.min(rows - 1, fi));
+                        if (norm > best[fi]) best[fi] = norm;
+                    }
+                    var nt = Math.max(ctx.currentTime, t0 + nextCol * colDur);
+                    for (var k = 0; k < rows; k++) {
+                        if (best[k] > 0) createVoice(ctx, type, SCALE_AMIN[k], nt, colDur, 0.06 * best[k], master, delay);
+                    }
+                    nextCol++;
+                }
+                if (nextCol >= GRID_COLS && scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+            }
+            if (scanTimer) clearInterval(scanTimer);
+            scanTimer = setInterval(scheduleAhead, 50);
+            scheduleAhead();
+
+            scanAnimStart = performance.now() + 150;
+            tickScan();
+        });
+    }
+
+    function tickScan() {
+        if (!sonifying) return;
+        var elapsed = performance.now() - scanAnimStart;
+        var p = elapsed / (SCAN_DURATION * 1000);
+        if (p >= 1.02) {
+            scanProgress = -1;
+            sonifying = false;
+            playBtn.classList.remove('live');
+            playBtn.disabled = (voteCount === 0);
+            stopBtn.disabled = true;
+            tapeRec.classList.remove('on');
+            scopeLive.classList.remove('on');
+            tapeRecLabel.textContent = 'stand by';
+            render2D(); renderThree(); drawTape();
+            animFrame = null;
+            return;
+        }
+        scanProgress = Math.max(0, Math.min(1, p));
+        render2D();
+        renderThree();
+        drawTape();
+        animFrame = requestAnimationFrame(tickScan);
+    }
+
+    function stopSonify() {
+        if (!sonifying) return;
+        if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+        if (audioCtx && scanMaster) {
+            // fade this scan's output quickly, then disconnect it
+            var t = audioCtx.currentTime;
+            var m = scanMaster;
+            m.gain.cancelScheduledValues(t);
+            m.gain.setValueAtTime(m.gain.value, t);
+            m.gain.linearRampToValueAtTime(0, t + 0.08);
+            setTimeout(function() { try { m.disconnect(); } catch (_) {} }, 200);
+            scanMaster = null;
+        }
+        sonifying = false;
+        scanProgress = -1;
+        playBtn.classList.remove('live');
+        playBtn.disabled = (voteCount === 0);
+        stopBtn.disabled = true;
+        tapeRec.classList.remove('on');
+        scopeLive.classList.remove('on');
+        tapeRecLabel.textContent = 'stand by';
+        render2D(); renderThree(); drawTape();
+    }
+
+    playBtn.addEventListener('click', sonify);
+    stopBtn.addEventListener('click', stopSonify);
+    // ============== CABLE OVERLAY ==============
+    function drawCable(svg, fromEl, toEl, color) {
+        if (!fromEl || !toEl) return;
+        var rackEl = document.getElementById('rack');
+        var rackRect = rackEl.getBoundingClientRect();
+        var fr = fromEl.getBoundingClientRect();
+        var to = toEl.getBoundingClientRect();
+        var x1 = fr.left - rackRect.left + fr.width / 2;
+        var y1 = fr.top  - rackRect.top  + fr.height / 2;
+        var x2 = to.left - rackRect.left + to.width / 2;
+        var y2 = to.top  - rackRect.top  + to.height / 2;
+        var dx = x2 - x1;
+        var dy = y2 - y1;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        var sag = Math.min(70, Math.max(25, dist * 0.18));
+        var c1x = x1 + dx * 0.30, c1y = y1 + dy * 0.30 + sag;
+        var c2x = x1 + dx * 0.70, c2y = y1 + dy * 0.70 + sag;
+        var d = 'M ' + x1 + ' ' + y1 +
+                ' C ' + c1x + ' ' + c1y +
+                ', ' + c2x + ' ' + c2y +
+                ', ' + x2 + ' ' + y2;
+        var ns = 'http://www.w3.org/2000/svg';
+        var addPath = function(stroke, w, dash, transform) {
+            var p = document.createElementNS(ns, 'path');
+            p.setAttribute('d', d); p.setAttribute('stroke', stroke); p.setAttribute('stroke-width', w);
+            p.setAttribute('fill', 'none'); p.setAttribute('stroke-linecap', dash ? 'butt' : 'round');
+            if (dash) p.setAttribute('stroke-dasharray', dash);
+            if (transform) p.setAttribute('transform', transform);
+            svg.appendChild(p);
+        };
+        addPath('rgba(0,0,0,0.32)', '7', null, 'translate(2, 4)');
+        addPath(color, '5.5', null, null);
+        addPath('rgba(0,0,0,0.28)', '5.5', '2 4', null);
+        addPath('rgba(255,255,255,0.22)', '1.4', null, 'translate(0, -1.2)');
+        var addPlug = function(x, y) {
+            var c = document.createElementNS(ns, 'circle');
+            c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', '5');
+            c.setAttribute('fill', '#c4bca1'); c.setAttribute('stroke', '#15140F'); c.setAttribute('stroke-width', '0.8');
+            svg.appendChild(c);
+            var inner = document.createElementNS(ns, 'circle');
+            inner.setAttribute('cx', x); inner.setAttribute('cy', y); inner.setAttribute('r', '1.8');
+            inner.setAttribute('fill', '#15140F');
+            svg.appendChild(inner);
+        };
+        addPlug(x1, y1); addPlug(x2, y2);
+    }
+
+    function isMobileLayout() {
+        return window.matchMedia('(max-width: 800px)').matches;
+    }
+    function repaintCables() {
+        if (isMobileLayout()) return;
+        var overlay = document.getElementById('cableOverlay');
+        var rackEl = document.getElementById('rack');
+        if (!overlay || !rackEl) return;
+        var rr = rackEl.getBoundingClientRect();
+        overlay.setAttribute('width', rr.width);
+        overlay.setAttribute('height', rr.height);
+        overlay.setAttribute('viewBox', '0 0 ' + rr.width + ' ' + rr.height);
+        overlay.style.width = rr.width + 'px';
+        overlay.style.height = rr.height + 'px';
+        overlay.innerHTML = '';
+        var so = document.querySelector('#patchOuts [data-id="scope-out"] .socket');
+        var to = document.querySelector('#patchOuts [data-id="tape-out"] .socket');
+        var si = document.querySelector('#scopeInJack .socket');
+        var ti = document.querySelector('#tapeInJack .socket');
+        drawCable(overlay, so, si, '#3a7e2c');
+        drawCable(overlay, to, ti, '#8a6020');
+    }
+
+    function repaintAll() {
+        render2D();
+        if (renderer) {
+            var rr = threeHost.getBoundingClientRect();
+            renderer.setSize(rr.width, rr.height);
+            camera.aspect = rr.width / rr.height;
+            camera.updateProjectionMatrix();
+            renderThree();
+        }
+        drawTape();
+        repaintCables();
+    }
+    window.addEventListener('resize', repaintAll);
+
+    // ============== INIT ==============
+    playBtn.disabled = true;
+    stopBtn.disabled = true;
+    render2D();
+    drawTape();
+
+    // ============== THE SHARED CANVAS ==============
+    var embedded = false; try { embedded = window.self !== window.top; } catch (_) { embedded = true; }
+    if (embedded) document.documentElement.classList.add('embedded');
+    var SERVER = (new URLSearchParams(location.search).get('server') || window.MIRO_CANVAS_SERVER || '').replace(/\/+$/, '');
+    var configured = /^https?:\/\//.test(SERVER) && SERVER.indexOf('YOUR-SUBDOMAIN') === -1;
+    var viewSitting = parseInt(new URLSearchParams(location.search).get('sitting') || '', 10);
+    var ws = null, wsOpen = false, retry = 1000, locked = false, authors = 0, sittingNo = 0, entered = false, threeBuilt = false;
+    var statusStrip = document.getElementById('statusStrip');
+    var drawPrompt = document.getElementById('drawPrompt');
+    var sittingInfo = document.getElementById('sittingInfo');
+    var lcdAuthors = document.getElementById('lcdAuthors');
+    var regCount = document.getElementById('regCount');
+    var nameList = document.getElementById('nameList');
+    var moreBtn = document.getElementById('moreBtn');
+    var pastBox = document.getElementById('pastBox');
+    var joinBtn = document.getElementById('joinBtn');
+    var lookBtn = document.getElementById('lookBtn');
+    var nameInput = document.getElementById('nameInput');
+    var joinError = document.getElementById('joinError');
+    var joinForm = document.getElementById('joinForm');
+    var joinStatement = document.getElementById('joinStatement');
+    var joinSmall = document.getElementById('joinSmall');
+    var joinSub = document.getElementById('joinSub');
+    var names = [], oldestSeen = null, waitingToJoin = false;
+
+    // A random id kept in this browser is what "one person" means here.
+    var cid = null;
+    try { cid = localStorage.getItem('dim-canvas-id'); } catch (_) {}
+    if (!cid || !/^[A-Za-z0-9_-]{8,64}$/.test(cid)) {
+        var rb = new Uint8Array(16); (window.crypto || window.msCrypto).getRandomValues(rb);
+        cid = Array.prototype.map.call(rb, function(b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+        try { localStorage.setItem('dim-canvas-id', cid); } catch (_) {}
+    }
+
+    function say(head, rest) {
+        statusStrip.textContent = '';
+        var b = document.createElement('span'); b.className = 'acc'; b.textContent = head;
+        statusStrip.appendChild(b);
+        statusStrip.appendChild(document.createTextNode(' · ' + rest));
+    }
+    function fmtDate(iso) {
+        var d = new Date(iso); if (isNaN(d)) return '';
+        return d.getDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()] + ' ' + d.getFullYear();
+    }
+    function decodeGrid(b64) {
+        var bin = atob(b64), u8 = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        return new Float32Array(u8.buffer);
+    }
+    function refreshStanding() {
+        joinBtn.hidden = !!you || viewOnly;
+        if (viewOnly) drawPrompt.textContent = '';
+        else if (!wsOpen) drawPrompt.textContent = configured ? 'connecting to the canvas' : 'the canvas is not connected yet';
+        else if (locked) drawPrompt.textContent = 'the canvas is resting';
+        else if (!you) drawPrompt.textContent = 'join to place your touch';
+        else if (!you.touched) drawPrompt.textContent = 'touch once to place your voice';
+        else drawPrompt.textContent = '';
+        // the prompt sits over the canvas until you have nothing left to do
+        var showPrompt = !!drawPrompt.textContent && !(you && you.touched);
+        drawPrompt.style.opacity = showPrompt ? '1' : '0';
+        drawPrompt.style.color = voteCount > 0 ? 'rgba(255,255,255,0.85)' : '';
+        drawPrompt.style.textShadow = voteCount > 0 ? '0 1px 6px rgba(0,0,0,0.7)' : '';
+        if (viewOnly) return;
+        if (!wsOpen) say(configured ? 'OFFLINE' : 'NOT SET UP', configured ? 'trying to reach the canvas' : 'no server address yet');
+        else if (locked) say('RESTING', 'the canvas is paused for now');
+        else if (!you) say('OPEN', 'join to add your touch');
+        else if (!you.touched) say(you.name.toUpperCase(), 'touch the canvas once');
+        else say(you.name.toUpperCase(), 'your touch is ringed · press scan');
+    }
+    function setCounts() {
+        lcdAuthors.textContent = String(authors);
+        regCount.textContent = String(authors);
+    }
+    function applyState(s) {
+        grid.set(decodeGrid(s.grid));
+        maxIntensity = s.max; voteCount = s.touches; authors = s.authors; locked = !!s.locked;
+        if (s.sitting !== sittingNo) { sittingNo = s.sitting; names = []; oldestSeen = null; if (!viewOnly) loadNames(false); }
+        var bits = ['sitting ' + s.sitting];
+        if (s.title) bits.unshift(s.title);
+        if (s.closedAt) bits.push(fmtDate(s.openedAt) + ' to ' + fmtDate(s.closedAt)); else if (s.openedAt) bits.push('open since ' + fmtDate(s.openedAt));
+        sittingInfo.textContent = bits.join(' · ');
+        joinSub.textContent = 'the standing canvas · sitting ' + s.sitting;
+        if ('you' in s) you = s.you;
+        setCounts(); afterEdit(); refreshStanding(); refreshJoinCard();
+    }
+
+    // ---- registry ----
+    function renderNames() {
+        nameList.textContent = '';
+        if (!names.length) { var e = document.createElement('div'); e.className = 'name-empty'; e.textContent = viewOnly ? 'No names were kept.' : 'Nobody yet. Be the first.'; nameList.appendChild(e); return; }
+        names.forEach(function(n) {
+            var d = document.createElement('div');
+            d.className = 'name-row' + (you && n.name === you.name && n.mine ? ' me' : '') + (n.touched === 0 ? ' pending' : '');
+            d.textContent = n.name;
+            nameList.appendChild(d);
+        });
+    }
+    function loadNames(earlier) {
+        if (!configured) return;
+        var url = SERVER + '/registry?limit=100' + (earlier && oldestSeen ? '&before=' + encodeURIComponent(oldestSeen) : '');
+        fetch(url).then(function(r) { return r.json(); }).then(function(d) {
+            var have = {}; names.forEach(function(n) { have[n.id] = 1; });
+            d.names.forEach(function(n) { if (!have[n.id]) names.push(n); });
+            names.sort(function(a, b) { return a.joinedAt < b.joinedAt ? 1 : -1; });
+            if (names.length) oldestSeen = names[names.length - 1].joinedAt;
+            moreBtn.hidden = !d.more;
+            renderNames();
+        }).catch(function() {});
+    }
+    moreBtn.addEventListener('click', function() { loadNames(true); });
+    function loadPast() {
+        if (!configured) return;
+        fetch(SERVER + '/sittings').then(function(r) { return r.json(); }).then(function(d) {
+            pastBox.textContent = '';
+            if (viewOnly) { var back = document.createElement('a'); back.href = 'canvas.html'; back.textContent = 'back to the open canvas'; pastBox.appendChild(back); pastBox.hidden = false; return; }
+            if (!d.sittings.length) return;
+            var lab = document.createElement('div'); lab.className = 'list-label'; lab.textContent = 'past sittings'; pastBox.appendChild(lab);
+            d.sittings.slice(0, 12).forEach(function(s) {
+                var a = document.createElement('a'); a.href = 'canvas.html?sitting=' + s.no;
+                a.textContent = s.no + (s.title ? ' · ' + s.title : '') + ' (' + s.authors + ')'; pastBox.appendChild(a);
+            });
+            pastBox.hidden = false;
+        }).catch(function() {});
+    }
+
+    // ---- connection ----
+    function send(obj) {
+        if (!ws || ws.readyState !== 1) return false;
+        ws.send(JSON.stringify(obj)); return true;
+    }
+    function handle(m) {
+        if (m.t === 'state') { applyState(m); }
+        else if (m.t === 'batch') { m.events.forEach(handle); }
+        else if (m.t === 'touch') {
+            applyCell(m.col, m.row); voteCount = m.touches;
+            names.forEach(function(n) { if (n.name === m.name) n.touched = 1; });
+            afterEdit(); refreshStanding(); renderNames();
+        }
+        else if (m.t === 'author') {
+            authors = m.authors; setCounts();
+            names.unshift({ id: m.id, name: m.name, joinedAt: m.joinedAt, touched: 0, mine: you && !you.touched && you.name === m.name });
+            renderNames();
+        }
+        else if (m.t === 'joined') {
+            you = m.you; waitingToJoin = false; joinError.textContent = '';
+            try { localStorage.setItem('dim-canvas-name', you.name); } catch (_) {}
+            names.forEach(function(n) { if (n.name === you.name) n.mine = true; });
+            enter(); refreshStanding(); renderNames();
+            setTimeout(function() { try { drawCanvas.focus({ preventScroll: true }); } catch (_) {} }, 50);
+        }
+        else if (m.t === 'placed') {
+            if (you) { you.touched = true; you.col = m.col; you.row = m.row; }
+            kbCursor = null; afterEdit(); refreshStanding();
+        }
+        else if (m.t === 'title') { var parts = sittingInfo.textContent.split(' · '); var at = -1; parts.forEach(function(x, i) { if (x.toLowerCase().indexOf('sitting ') === 0) at = i; }); if (at >= 0) parts = parts.slice(at); if (m.title) parts.unshift(m.title); sittingInfo.textContent = parts.join(' · '); }
+        else if (m.t === 'locked') { locked = !!m.locked; refreshStanding(); }
+        else if (m.t === 'error') {
+            waitingToJoin = false;
+            if (startOverlay.style.display !== 'none') joinError.textContent = m.msg; else say('NOTE', m.msg);
+            if (m.code === 'touched' && you) { you.touched = true; refreshStanding(); }
+        }
+    }
+    function connect() {
+        if (!configured || viewOnly) { refreshStanding(); return; }
+        try { ws = new WebSocket(SERVER.replace(/^http/, 'ws') + '/ws'); } catch (_) { return; }
+        ws.onopen = function() { wsOpen = true; retry = 1000; send({ t: 'hello', cid: cid }); };
+        ws.onmessage = function(e) { var m; try { m = JSON.parse(e.data); } catch (_) { return; } handle(m); };
+        ws.onclose = function() {
+            wsOpen = false; refreshStanding();
+            setTimeout(connect, retry); retry = Math.min(15000, retry * 1.7);
+        };
+        ws.onerror = function() { try { ws.close(); } catch (_) {} };
+    }
+    // a phone that was asleep reconnects as soon as it is looked at again
+    document.addEventListener('visibilitychange', function() {
+        if (!document.hidden && configured && !viewOnly && (!ws || ws.readyState > 1)) { retry = 1000; connect(); }
+    });
+
+    // ---- the join card ----
+    function refreshJoinCard() {
+        if (viewOnly) return;
+        if (you) {
+            joinForm.hidden = true; joinSmall.hidden = true; lookBtn.hidden = true;
+            joinStatement.textContent = you.touched
+                ? 'Welcome back, ' + you.name + '. Your touch is on the canvas, ringed in cyan.'
+                : 'Welcome back, ' + you.name + '. You have joined but not yet touched the canvas. You have one touch.';
+            startBtn.textContent = 'open the canvas';
+        } else {
+            joinForm.hidden = false; joinSmall.hidden = false; lookBtn.hidden = false;
+            startBtn.textContent = 'join as co-author';
+        }
+    }
+    function openJoin() {
+        if (viewOnly) return;
+        refreshJoinCard(); joinError.textContent = '';
+        startOverlay.style.display = '';
+        if (!you) setTimeout(function() { try { nameInput.focus(); } catch (_) {} }, 50);
+    }
+    function enter() {
+        startOverlay.style.display = 'none';
+        entered = true;
+        if (threeBuilt) return;
+        threeBuilt = true;
+        if (typeof THREE === 'undefined') {
+            threeHost.innerHTML = '<div style="color:#50C8E6;text-align:center;padding:80px 16px;font-family:VT323,monospace;font-size:14px;">3D library failed to load. Refresh to try again.</div>';
+            return;
+        }
+        requestAnimationFrame(function() {
+            buildThree();
+            requestAnimationFrame(function() { repaintAll(); });
+        });
+    }
+    function submitJoin() {
+        if (you || viewOnly) { enter(); return; }
+        var name = nameInput.value.replace(/\s+/g, ' ').trim();
+        if (!name) { joinError.textContent = 'Please enter a name.'; return; }
+        if (!configured) { joinError.textContent = 'The canvas is not connected yet.'; return; }
+        if (waitingToJoin) return;
+        if (!send({ t: 'join', cid: cid, name: name })) { joinError.textContent = 'Not connected. Try again in a moment.'; return; }
+        waitingToJoin = true;
+        setTimeout(function() { if (waitingToJoin) { waitingToJoin = false; joinError.textContent = 'No answer from the canvas. Try again.'; } }, 6000);
+    }
+    startBtn.addEventListener('click', submitJoin);
+    nameInput.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); submitJoin(); } });
+    lookBtn.addEventListener('click', enter);
+    joinBtn.addEventListener('click', openJoin);
+    try { var savedName = localStorage.getItem('dim-canvas-name'); if (savedName) nameInput.value = savedName; } catch (_) {}
+
+    // ---- start ----
+    if (viewSitting > 0 && configured) {
+        // a closed sitting: look and listen, nothing to add
+        viewOnly = true;
+        joinForm.hidden = true; joinSmall.hidden = true; lookBtn.hidden = true;
+        startBtn.textContent = 'open';
+        joinStatement.textContent = 'This sitting is finished. You can look at it and play it, but nothing more can be added.';
+        fetch(SERVER + '/sitting/' + viewSitting).then(function(r) { return r.json(); }).then(function(s) {
+            if (s.error) { joinStatement.textContent = 'There is no sitting with that number.'; return; }
+            applyState(s);
+            joinStatement.textContent = (s.title ? s.title + '. ' : '') + 'Sitting ' + s.sitting + ', ' + fmtDate(s.openedAt) + ' to ' + fmtDate(s.closedAt) + '. Made by ' + s.authors + (s.authors === 1 ? ' person.' : ' people.') + ' It is finished: you can look and listen, but nothing more can be added.';
+            names = s.names.map(function(n, i) { return { id: 'a' + i, name: n, joinedAt: String(i), touched: 1 }; }).reverse();
+            regCount.textContent = String(s.names.length);
+            renderNames(); say('CLOSED', 'sitting ' + s.sitting + ' · finished');
+        }).catch(function() { joinStatement.textContent = 'Could not reach the canvas.'; });
+    }
+    refreshStanding();
+    connect();
+    loadPast();
+
+
+    // ============== MODULE DRAG ==============
+    // header is the drag handle; modules absolute-positioned within rack
+    var dragState = null;
+    var rackElDrag = document.getElementById('rack');
+    document.querySelectorAll('.module-header').forEach(function(head) {
+        head.addEventListener('pointerdown', function(e) {
+            if (isMobileLayout()) return;
+            var moduleEl = head.closest('.module');
+            if (!moduleEl) return;
+            var x = parseFloat(moduleEl.dataset.x) || 0;
+            var y = parseFloat(moduleEl.dataset.y) || 0;
+            dragState = {
+                head: head,
+                moduleEl: moduleEl,
+                rackRect: rackElDrag.getBoundingClientRect(),
+                startX: x,
+                startY: y,
+                startMouseX: e.clientX,
+                startMouseY: e.clientY
+            };
+            moduleEl.classList.add('dragging');
+            try { head.setPointerCapture(e.pointerId); } catch(_) {}
+            e.preventDefault();
+        });
+        head.addEventListener('pointermove', function(e) {
+            if (!dragState || dragState.head !== head) return;
+            var dx = e.clientX - dragState.startMouseX;
+            var dy = e.clientY - dragState.startMouseY;
+            var modW = dragState.moduleEl.offsetWidth;
+            var modH = dragState.moduleEl.offsetHeight;
+            var nx = Math.max(0, Math.min(dragState.rackRect.width - modW, dragState.startX + dx));
+            var ny = Math.max(0, Math.min(dragState.rackRect.height - modH, dragState.startY + dy));
+            dragState.moduleEl.dataset.x = nx;
+            dragState.moduleEl.dataset.y = ny;
+            dragState.moduleEl.style.transform = 'translate(' + nx + 'px, ' + ny + 'px)';
+            repaintCables();
+        });
+        function endDrag() {
+            if (dragState && dragState.head === head) {
+                dragState.moduleEl.classList.remove('dragging');
+                dragState = null;
+            }
+        }
+        head.addEventListener('pointerup', endDrag);
+        head.addEventListener('pointercancel', endDrag);
+        head.addEventListener('lostpointercapture', endDrag);
+    });
+
+
+    // ===== MANUAL =====
+    var manualToggle = document.getElementById('manualToggle');
+    var manualOverlay = document.getElementById('manualOverlay');
+    var manualClose = document.getElementById('manualClose');
+    function openManual() {
+        manualOverlay.classList.add('open');
+        document.body.style.overflow = 'hidden';
+    }
+    function closeManual() {
+        manualOverlay.classList.remove('open');
+        document.body.style.overflow = '';
+    }
+    if (manualToggle) manualToggle.addEventListener('click', openManual);
+    if (manualClose) manualClose.addEventListener('click', closeManual);
+    if (manualOverlay) {
+        manualOverlay.addEventListener('click', function(e) {
+            if (e.target === manualOverlay) closeManual();
+        });
+    }
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && manualOverlay && manualOverlay.classList.contains('open')) {
+            closeManual();
+        }
+    });
+
+})();
+</script>
+
+</body>
+</html>

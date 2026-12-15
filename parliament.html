@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PA·SYSTEM — Parliament · Democracy in Music</title>
     <meta property="og:title" content="Parliament · Democracy in Music">
     <meta property="og:description" content="Electoral systems applied to musical composition. Drag the seeds, redraw the districts, and hear the parliament shift.">
@@ -389,6 +389,7 @@
             background: repeating-linear-gradient(0deg, transparent 0px, transparent 2px, rgba(0,0,0,0.15) 2px, rgba(0,0,0,0.15) 3px);
             pointer-events: none;
         }
+        .map-field:focus-visible { outline: 2px solid var(--bbg-cyan); outline-offset: 2px; }
         .map-prompt {
             position: absolute;
             top: 50%; left: 50%;
@@ -718,7 +719,8 @@
 
             <h3>Controls</h3>
             <div class="ctrl"><span class="k">Seeds</span><span>Five draggable handles, one per district. The district owns whatever voters are closest to its seed (a Voronoi partition).</span></div>
-            <div class="ctrl"><span class="k">Presets</span><span><b>Fair</b> = seeds evenly spread horizontally, giving compact strip districts. <b>Pack &amp; Crack</b> = one seed planted inside the largest party's stronghold (packing it into one district), the other four spread to the corners so its remaining voters are diluted and outvoted everywhere else: a classic gerrymander. <b>Stack</b> = seeds in a vertical column, producing horizontal-band districts: same voters, different axis, often a different parliament.</span></div>
+            <div class="ctrl"><span class="k">Presets</span><span><b>Fair</b> = seeds evenly spread horizontally, giving compact strip districts. Compact is not the same as equal: on this grid the strips hold 30, 30, 40, 30 and 30 voters, and each seat in the chamber shows how many voters it stands for. <b>Pack &amp; Crack</b> = a gerrymander against the largest party, found the way real ones are. The instrument tries 600 maps on the same voters and keeps the one where the largest party wins the fewest seats, its votes either piled into a district it wins by far too much or scattered across districts it loses. <b>Stack</b> = seeds in a vertical column, producing horizontal-band districts: same voters, different axis, often a different parliament.</span></div>
+            <div class="ctrl"><span class="k">Ties</span><span>A tied district goes to whichever tied party comes first in an order drawn by lot when the map is seeded.</span></div>
             <div class="ctrl"><span class="k">Reseed</span><span>Generates a new voter geography (clustered by party) and resets seeds to fair.</span></div>
 
             <h3>What this demonstrates</h3>
@@ -866,6 +868,10 @@
     var winners = new Array(NUM_DISTRICTS).fill(0);
     // total seats won per party
     var seatCount = new Array(NUM_PARTIES).fill(0);
+    // number of voters in each district (districts are not forced to be equal)
+    var districtSize = new Array(NUM_DISTRICTS).fill(0);
+    // order in which parties win a tied district; drawn by lot with each new map
+    var tieRank = [0, 1, 2, 3, 4];
 
     // audio
     var audioCtx = null;
@@ -893,6 +899,21 @@
     var stopBtn     = document.getElementById('stopBtn');
     var clearBtn    = document.getElementById('clearBtn');
     var startOverlay = document.getElementById('startOverlay');
+    // When embedded in the guide, the iframe is as tall as the whole prototype,
+    // so centre the power-on card in the part of the iframe that is on screen.
+    (function fitStartToFrame() {
+        if (window.self === window.top || !startOverlay || !window.IntersectionObserver) return;
+        var steps = [];
+        for (var i = 0; i <= 100; i++) steps.push(i / 100);
+        var io = new IntersectionObserver(function(entries) {
+            if (startOverlay.style.display === 'none') { io.disconnect(); return; }
+            var ir = entries[entries.length - 1].intersectionRect;
+            if (!(ir.bottom - ir.top > 0)) return;
+            startOverlay.style.paddingTop = ir.top + 'px';
+            startOverlay.style.paddingBottom = (window.innerHeight - ir.bottom) + 'px';
+        }, { threshold: steps });
+        io.observe(startOverlay);
+    })();
     var startBtn    = document.getElementById('startBtn');
 
     // ============== VOTER GENERATION (spatial clustering) ==============
@@ -901,6 +922,10 @@
     // with a small dose of randomness. This produces geographic clustering of
     // preferences — without it, districting would be meaningless.
     function seedVoters() {
+        for (var tr = tieRank.length - 1; tr > 0; tr--) {
+            var tk = Math.floor(Math.random() * (tr + 1));
+            var tt = tieRank[tr]; tieRank[tr] = tieRank[tk]; tieRank[tk] = tt;
+        }
         var numClusters = 4 + Math.floor(Math.random() * 3);
         var clusters = [];
         // make sure every party gets at least one cluster
@@ -974,36 +999,57 @@
     }
 
     function presetPackAndCrack() {
-        // Find the largest party + the centroid of its voters.
-        // Plant seed[0] right there → "pack" all those voters into one tight
-        // district. Spread seeds[1..4] toward the four corners to "crack"
-        // remaining same-party voters across districts that they can't win.
+        // A gerrymander against the largest party, found the way real ones are:
+        // by trying many maps and keeping the one that suits the mapmaker.
+        // 600 random seed placements are scored on the same voters. The map
+        // kept is the one where the largest party wins the fewest seats; among
+        // those, the one that wastes most of its votes (piled up in districts it
+        // wins by far too much, or stranded in districts it loses). Districts
+        // must hold between 20 and 44 voters, so the map still looks lawful.
         var pCounts = new Array(NUM_PARTIES).fill(0);
         for (var i = 0; i < NUM_VOTERS; i++) pCounts[voters[i]]++;
         var topParty = 0;
         for (var p = 1; p < NUM_PARTIES; p++) {
             if (pCounts[p] > pCounts[topParty]) topParty = p;
         }
-        var ccx = 0, ccy = 0, ccn = 0;
-        for (var i = 0; i < NUM_VOTERS; i++) {
-            if (voters[i] === topParty) {
-                ccx += (i % GRID_W) + 0.5;
-                ccy += Math.floor(i / GRID_W) + 0.5;
-                ccn++;
+        function score(cand) {
+            var counts = [], d, p, i;
+            for (d = 0; d < NUM_DISTRICTS; d++) counts.push(new Array(NUM_PARTIES).fill(0));
+            for (i = 0; i < NUM_VOTERS; i++) {
+                var cx = (i % GRID_W) + 0.5, cy = Math.floor(i / GRID_W) + 0.5;
+                var bestD = 0, bestDist = Infinity;
+                for (d = 0; d < NUM_DISTRICTS; d++) {
+                    var dx = cx - cand[d].x, dy = cy - cand[d].y, dd = dx * dx + dy * dy;
+                    if (dd < bestDist) { bestDist = dd; bestD = d; }
+                }
+                counts[bestD][voters[i]]++;
             }
+            var seats = 0, wasted = 0, lawful = true;
+            for (d = 0; d < NUM_DISTRICTS; d++) {
+                var size = 0, bestP = 0, second = 0;
+                for (p = 0; p < NUM_PARTIES; p++) {
+                    size += counts[d][p];
+                    if (counts[d][p] > counts[d][bestP] || (counts[d][p] === counts[d][bestP] && tieRank[p] < tieRank[bestP])) bestP = p;
+                }
+                for (p = 0; p < NUM_PARTIES; p++) if (p !== bestP && counts[d][p] > second) second = counts[d][p];
+                if (size < 20 || size > 44) lawful = false;
+                if (bestP === topParty) { seats++; wasted += counts[d][topParty] - second; }
+                else wasted += counts[d][topParty];
+            }
+            return { seats: seats, wasted: wasted, lawful: lawful };
         }
-        if (ccn > 0) { ccx /= ccn; ccy /= ccn; }
-        else { ccx = GRID_W / 2; ccy = GRID_H / 2; }
-
-        seeds = [{ x: ccx, y: ccy }];
-        // 4 spread "crack" seeds at corners, pulled inward a touch
-        var corners = [
-            { x: GRID_W * 0.15, y: GRID_H * 0.15 },
-            { x: GRID_W * 0.85, y: GRID_H * 0.15 },
-            { x: GRID_W * 0.15, y: GRID_H * 0.85 },
-            { x: GRID_W * 0.85, y: GRID_H * 0.85 }
-        ];
-        for (var c = 0; c < 4; c++) seeds.push(corners[c]);
+        var best = null, bestS = null, fallback = null, fallbackS = null;
+        for (var t = 0; t < 600; t++) {
+            var cand = [];
+            for (var s = 0; s < NUM_DISTRICTS; s++) {
+                cand.push({ x: 0.5 + Math.random() * (GRID_W - 1), y: 0.5 + Math.random() * (GRID_H - 1) });
+            }
+            var sc = score(cand);
+            if (!fallbackS || sc.seats < fallbackS.seats || (sc.seats === fallbackS.seats && sc.wasted > fallbackS.wasted)) { fallback = cand; fallbackS = sc; }
+            if (!sc.lawful) continue;
+            if (!bestS || sc.seats < bestS.seats || (sc.seats === bestS.seats && sc.wasted > bestS.wasted)) { best = cand; bestS = sc; }
+        }
+        seeds = best || fallback;
         computeDistrictsFromSeeds();
     }
 
@@ -1029,11 +1075,13 @@
             for (var i = 0; i < NUM_VOTERS; i++) {
                 if (districts[i] === d) counts[voters[i]]++;
             }
-            var bestP = 0, bestC = -1;
+            var bestP = 0, bestC = -1, size = 0;
             for (var p = 0; p < NUM_PARTIES; p++) {
-                if (counts[p] > bestC) { bestC = counts[p]; bestP = p; }
+                size += counts[p];
+                if (counts[p] > bestC || (counts[p] === bestC && tieRank[p] < tieRank[bestP])) { bestC = counts[p]; bestP = p; }
             }
             winners[d] = bestP;
+            districtSize[d] = size;
         }
         // count seats per party
         for (var p = 0; p < NUM_PARTIES; p++) seatCount[p] = 0;
@@ -1285,7 +1333,10 @@
             ctx.font = '9px "Hanken Grotesk", sans-serif';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
-            ctx.fillText('SEAT ' + (d + 1), pad + 6, y + seatH / 2);
+            ctx.fillText('SEAT ' + (d + 1), pad + 6, y + seatH / 2 - 5);
+            ctx.fillStyle = 'rgba(255,255,255,0.38)';
+            ctx.font = '8px "JetBrains Mono", monospace';
+            ctx.fillText(districtSize[d] + ' voters', pad + 6, y + seatH / 2 + 7);
 
             // party color swatch
             var swatchX = pad + 60, swatchY = y + seatH / 2 - 10;
@@ -1401,6 +1452,24 @@
         if (!running) { renderMap(); renderChamber(); }
     });
     function endDrag() { draggingSeed = -1; }
+    // keyboard: 1 to 5 picks a seed, arrow keys move it half a cell
+    var kbSeed = 0;
+    mapField.tabIndex = 0;
+    mapField.setAttribute('role', 'application');
+    mapField.setAttribute('aria-label', 'District map. Press 1 to 5 to pick a seed, arrow keys to move it.');
+    mapField.addEventListener('keydown', function(e) {
+        if (e.key >= '1' && e.key <= '5') { kbSeed = parseInt(e.key, 10) - 1; e.preventDefault(); return; }
+        var dx = e.key === 'ArrowRight' ? 0.5 : e.key === 'ArrowLeft' ? -0.5 : 0;
+        var dy = e.key === 'ArrowDown' ? 0.5 : e.key === 'ArrowUp' ? -0.5 : 0;
+        if (!dx && !dy) return;
+        e.preventDefault();
+        seeds[kbSeed].x += dx; seeds[kbSeed].y += dy;
+        clampSeed(seeds[kbSeed]);
+        mapField.classList.add('engaged');
+        computeDistrictsFromSeeds();
+        tally();
+        if (!running) { renderMap(); renderChamber(); }
+    });
     mapField.addEventListener('pointerup', endDrag);
     mapField.addEventListener('pointercancel', endDrag);
     mapField.addEventListener('lostpointercapture', endDrag);
@@ -1574,13 +1643,49 @@
     var manualToggle = document.getElementById('manualToggle');
     var manualOverlay = document.getElementById('manualOverlay');
     var manualClose = document.getElementById('manualClose');
+    // Embedded in an iframe (guide.html sizes each iframe to its full content
+    // height), position:fixed and 100vh refer to the whole iframe, not the part
+    // on screen. Centre the card in, and cap it to, the visible band instead.
+    // Opened directly (not framed) this is a no-op.
+    var manualCard = manualOverlay ? manualOverlay.querySelector('.manual-card') : null;
+    var manualIO = null;
+    function fitManual(top, bottom) {
+        if (!manualCard || !(bottom - top > 0)) return;
+        manualOverlay.style.paddingTop = (top + 24) + 'px';
+        manualOverlay.style.paddingBottom = (window.innerHeight - bottom + 24) + 'px';
+        manualCard.style.maxHeight = Math.max(160, bottom - top - 48) + 'px';
+    }
+    function fitManualToFrame() {
+        if (window.self === window.top) return;
+        try {
+            var fe = window.frameElement;
+            if (fe) {
+                var y = fe.getBoundingClientRect().top + fe.clientTop;
+                fitManual(Math.max(0, -y), Math.min(window.innerHeight, fe.ownerDocument.defaultView.innerHeight - y));
+            }
+        } catch (err) {}
+        if (!manualIO && window.IntersectionObserver) {
+            var steps = [];
+            for (var i = 0; i <= 100; i++) steps.push(i / 100);
+            manualIO = new IntersectionObserver(function(entries) {
+                var ir = entries[entries.length - 1].intersectionRect;
+                if (manualOverlay.classList.contains('open')) fitManual(ir.top, ir.bottom);
+            }, { threshold: steps });
+        }
+        if (manualIO) manualIO.observe(manualOverlay);
+    }
     function openManual() {
         manualOverlay.classList.add('open');
         document.body.style.overflow = 'hidden';
+        fitManualToFrame();
     }
     function closeManual() {
         manualOverlay.classList.remove('open');
         document.body.style.overflow = '';
+        if (manualIO) manualIO.unobserve(manualOverlay);
+        manualOverlay.style.removeProperty('padding-top');
+        manualOverlay.style.removeProperty('padding-bottom');
+        if (manualCard) manualCard.style.removeProperty('max-height');
     }
     if (manualToggle) manualToggle.addEventListener('click', openManual);
     if (manualClose) manualClose.addEventListener('click', closeManual);
