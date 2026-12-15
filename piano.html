@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DP·SYSTEM — Piano · Democracy in Music</title>
     <meta property="og:title" content="Piano · Democracy in Music">
     <meta property="og:description" content="A digital piano that only works with two or more players. Everyone picks a note; you hear the most popular choice, or a chord of the top votes.">
@@ -663,6 +663,9 @@
             color: var(--ink-mid);
         }
         .key-white:hover, .key-black:not(.empty):hover { filter: brightness(0.96); }
+        .key-white:focus-visible, .key-black:focus-visible, .knob:focus-visible {
+            outline: 2px solid var(--bbg-cyan); outline-offset: 2px;
+        }
         .key-white.user-pressed {
             background: linear-gradient(180deg, #50C8E6 0%, #2EAACA 100%);
             color: #000;
@@ -1094,20 +1097,20 @@
             <span class="model-name">piano · manual</span>
         </div>
         <div class="manual-body">
-            <p class="intro">A keyboard where every note is decided by a small crowd. You play; voters cluster around your pitch; the system picks one and plays it.</p>
+            <p class="intro">A keyboard where every note is decided by a crowd. You play a note; the crowd votes; you hear whichever note got the most votes.</p>
 
             <h3>How to play</h3>
             <ol>
                 <li>Press a key on the keyboard.</li>
-                <li>The simulated voters each cast a vote. Most cluster around your choice; some scatter to nearby notes.</li>
+                <li>The simulated voters each cast a vote. Most of them have tastes of their own, two or three favourite parts of the keyboard that shift from round to round. About one in seven hears your note and votes on or near it.</li>
                 <li>The chosen note plays.</li>
             </ol>
 
             <h3>Controls</h3>
-            <div class="ctrl"><span class="k">Voting</span><span>Mode voting: the most-voted note wins. With <b>Voices</b> set above 1, the top-voted notes are played together as a chord.</span></div>
+            <div class="ctrl"><span class="k">Voting</span><span>Mode voting: the most-voted note wins. A tie is settled by drawing lots, and the scope says so when it happens.</span></div>
             <div class="ctrl"><span class="k">Voters</span><span>Crowd size, 2 to 30,000.</span></div>
-            <div class="ctrl"><span class="k">Voices</span><span>How many sustained voices the synth holds.</span></div>
-            <div class="ctrl"><span class="k">Tempo</span><span>For visual feedback only: the speed at which votes settle.</span></div>
+            <div class="ctrl"><span class="k">Voices</span><span>How many notes win, 1 to 5. Above 1, the top-voted notes sound together as a chord. This is the threshold between one winner and proportional representation.</span></div>
+            <div class="ctrl"><span class="k">Tempo</span><span>How fast the tape plays your rounds back when you press <b>PLAY</b>.</span></div>
 
             <h3>What this demonstrates</h3>
             <p>The simplest case in the project: one decision (which note to play) shared among many. Mode voting rewards distinct preferences and produces stranger collective harmonies: clusters of taste, not averages of them. With more voters, the result drifts further from your individual choice. The same patterns play out at every scale.</p>
@@ -1330,6 +1333,7 @@
     var previousWinnerIdx = -1;
     var playheadFrac = -1;
     var playStartTime = 0;
+    var playTimeouts = [];
 
     // ============== DOM ==============
     var keyboardEl = document.getElementById('keyboard');
@@ -1471,6 +1475,18 @@
         knob.addEventListener('pointercancel', onUp);
         knob.addEventListener('lostpointercapture', onUp);
         knob.addEventListener('dblclick', function() { update(opts.toFrac(opts.defaultValue)); });
+        // keyboard: arrow keys turn the knob, Home resets it
+        knob.tabIndex = 0;
+        knob.setAttribute('role', 'slider');
+        knob.setAttribute('aria-label', knobId.replace('knob', ''));
+        knob.setAttribute('aria-valuetext', String(value));
+        knob.addEventListener('keydown', function(e) {
+            var step = e.shiftKey ? 0.10 : 0.02;
+            if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { update(frac + step); e.preventDefault(); }
+            else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { update(frac - step); e.preventDefault(); }
+            else if (e.key === 'Home') { update(opts.toFrac(opts.defaultValue)); e.preventDefault(); }
+            knob.setAttribute('aria-valuetext', String(value));
+        });
 
         return { setValue: function(v) { update(opts.toFrac(v)); }, getValue: function() { return value; } };
     }
@@ -1511,6 +1527,14 @@
 
     // ============== KEYBOARD ==============
     var keyEls = [];
+    function makeKeyAccessible(el, idx) {
+        el.tabIndex = 0;
+        el.setAttribute('role', 'button');
+        el.setAttribute('aria-label', 'Vote for ' + KEY_DATA[idx].note.replace('#', ' sharp '));
+        el.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pressKey(idx); }
+        });
+    }
     function buildKeyboard() {
         var noteToIdx = {};
         KEY_DATA.forEach(function(k, i) { noteToIdx[k.note] = i; });
@@ -1532,6 +1556,7 @@
                     });
                 })(bkIdx);
                 keyEls[bkIdx] = bk;
+                makeKeyAccessible(bk, bkIdx);
             } else {
                 bk.className = 'key-black empty';
             }
@@ -1548,6 +1573,7 @@
             })(noteToIdx[wk.note]);
             col.appendChild(wkEl);
             keyEls[noteToIdx[wk.note]] = wkEl;
+            makeKeyAccessible(wkEl, noteToIdx[wk.note]);
 
             keyboardEl.appendChild(col);
         }
@@ -1598,31 +1624,64 @@
     }
 
     // ============== VOTERS ==============
+    // The simulated crowd has tastes. Two or three favourite regions of the
+    // keyboard wander slowly from round to round; most voters vote near one
+    // of them. A minority hears the note you just played and votes near it.
+    var tastes = [];
+    var SWAY = 0.15;   // share of the crowd that leans toward your note each round
+    function clampKey(i) { return Math.max(0, Math.min(NUM_KEYS - 1, Math.round(i))); }
+    function initTastes() {
+        tastes = [];
+        var n = 2 + Math.floor(Math.random() * 2);
+        for (var i = 0; i < n; i++) {
+            tastes.push({ center: 3 + Math.random() * (NUM_KEYS - 7), weight: 0.6 + Math.random() });
+        }
+    }
+    function sampleTaste() {
+        var total = 0, i;
+        for (i = 0; i < tastes.length; i++) total += tastes[i].weight;
+        var r = Math.random() * total, t = tastes[0];
+        for (i = 0; i < tastes.length; i++) { r -= tastes[i].weight; if (r <= 0) { t = tastes[i]; break; } }
+        // roughly bell-shaped spread, about two semitones either side
+        var spread = (Math.random() + Math.random() + Math.random() - 1.5) * 2.4;
+        return clampKey(t.center + spread);
+    }
     function ensureVoterCount() {
+        if (!tastes.length) initTastes();
         if (voterChoices.length === 0 || Math.abs(voterChoices.length - numVoters) > voterChoices.length * 0.5) {
             voterChoices = [];
-            for (var i = 0; i < numVoters; i++) voterChoices.push(Math.floor(Math.random() * NUM_KEYS));
+            for (var i = 0; i < numVoters; i++) voterChoices.push(sampleTaste());
         } else {
-            while (voterChoices.length < numVoters) voterChoices.push(Math.floor(Math.random() * NUM_KEYS));
+            while (voterChoices.length < numVoters) voterChoices.push(sampleTaste());
             while (voterChoices.length > numVoters) voterChoices.pop();
         }
     }
 
     function driftVoters() {
+        var i;
+        // tastes wander, and now and then one of them moves house
+        for (i = 0; i < tastes.length; i++) {
+            var c = tastes[i].center + (Math.random() - 0.5) * 3;
+            if (Math.random() < 0.08) c = 3 + Math.random() * (NUM_KEYS - 7);
+            tastes[i].center = Math.max(2, Math.min(NUM_KEYS - 3, c));
+        }
         var n = voterChoices.length;
-        var rerandRate = n > 500 ? 40 : n > 50 ? 25 : 15;
-        for (var i = 0; i < n; i++) {
-            var roll = Math.random() * 100;
-            var ch = voterChoices[i];
-            if (roll < rerandRate) {
-                voterChoices[i] = Math.floor(Math.random() * NUM_KEYS);
-            } else if (roll < rerandRate + 30) {
-                var shift = Math.floor(Math.random() * 5) + 1;
-                if (Math.random() > 0.5) shift = -shift;
-                var newIdx = ch + shift;
-                if (newIdx < 0) newIdx = -newIdx;
-                if (newIdx >= NUM_KEYS) newIdx = 2 * (NUM_KEYS - 1) - newIdx;
-                voterChoices[i] = Math.max(0, Math.min(NUM_KEYS - 1, newIdx));
+        for (i = 0; i < n; i++) {
+            var roll = Math.random();
+            if (roll < 0.35) {
+                voterChoices[i] = sampleTaste();             // reconsiders
+            } else if (roll < 0.50) {
+                var shift = (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(Math.random() * 2));
+                voterChoices[i] = clampKey(voterChoices[i] + shift);   // drifts a step or two
+            }                                                // otherwise keeps their vote
+        }
+    }
+
+    function swayVoters(userIdx) {
+        var offsets = [0, 0, 0, 0, 0, 0, -1, 1, -1, 1, -2, 2];
+        for (var i = 0; i < voterChoices.length; i++) {
+            if (Math.random() < SWAY) {
+                voterChoices[i] = clampKey(userIdx + offsets[Math.floor(Math.random() * offsets.length)]);
             }
         }
     }
@@ -1646,12 +1705,15 @@
         } else {
             var entries = [];
             for (var i = 0; i < NUM_KEYS; i++) if (counts[i] > 0) entries.push({ idx: i, count: counts[i] });
+            // Ties are settled by lot. The draw is made once, here, and kept with
+            // the round, so the tape and playback always agree with what was heard.
+            entries.forEach(function(e) { e.lot = Math.random(); });
             entries.sort(function(a, b) {
                 if (b.count !== a.count) return b.count - a.count;
-                if (a.idx === previousWinnerIdx) return -1;
-                if (b.idx === previousWinnerIdx) return 1;
-                return a.idx - b.idx;
+                return a.lot - b.lot;
             });
+            var cut = Math.min(voices, entries.length);
+            var tieByLot = entries.length > cut && cut > 0 && entries[cut - 1].count === entries[cut].count;
             var voiceIndices = [];
             for (var v = 0; v < Math.min(voices, entries.length); v++) voiceIndices.push(entries[v].idx);
             previousWinnerIdx = entries[0].idx;
@@ -1662,6 +1724,9 @@
                 counts: counts,
                 voices: voiceIndices,
                 winnerCount: entries[0].count,
+                ranked: entries.map(function(e) { return e.idx; }),
+                rankedCounts: entries.map(function(e) { return e.count; }),
+                tieByLot: tieByLot,
                 totalVotes: allVotes.length
             };
         }
@@ -1669,6 +1734,10 @@
 
     function recomputeVoices(round, voices) {
         if (round.mode === 'mean') return round.result;
+        if (round.result.ranked) {
+            var rk = round.result.ranked;
+            return { voices: rk.slice(0, Math.min(voices, rk.length)), freq: KEY_DATA[rk[0]].freq, nearestIdx: rk[0] };
+        }
         var counts = round.result.counts;
         var entries = [];
         for (var i = 0; i < NUM_KEYS; i++) if (counts[i] > 0) entries.push({ idx: i, count: counts[i] });
@@ -1702,6 +1771,7 @@
 
         ensureVoterCount();
         if (roundLog.length > 0) driftVoters();
+        swayVoters(idx);
 
         voting = true;
         runCascade(idx, function(allVotes, finalCounts) {
@@ -1742,7 +1812,8 @@
             tapeRec.classList.remove('on');
             tapeRecLabel.textContent = 'stand by';
 
-            statusStrip.innerHTML = '<span class="acc">RD ' + pad3(roundLog.length) + '</span> · play another · or PLAY';
+            statusStrip.innerHTML = '<span class="acc">RD ' + pad3(roundLog.length) + '</span> · ' +
+                (result.tieByLot ? 'tie · drawn by lot' : 'play another · or PLAY');
             playBtn.disabled = false;
         });
     }
@@ -1920,7 +1991,7 @@
         if (finalResult) {
             scopeReadout.textContent = (demoMode === 'mean')
                 ? 'MEAN ' + KEY_DATA[finalResult.nearestIdx].note
-                : 'PEAK ' + KEY_DATA[finalResult.nearestIdx].note + ' · ' + finalResult.winnerCount + 'v';
+                : 'PEAK ' + KEY_DATA[finalResult.nearestIdx].note + ' · ' + finalResult.winnerCount + 'v' + (finalResult.tieByLot ? ' · LOT' : '');
         }
     }
 
@@ -2061,12 +2132,14 @@
             }
             requestAnimationFrame(tick);
 
-            playing._timeouts = timeouts;
+            playTimeouts = timeouts;
         });
     }
 
     function stopPlayback() {
         playing = false;
+        playTimeouts.forEach(function(t) { clearTimeout(t); });
+        playTimeouts = [];
         playBtn.classList.remove('live');
         playBtn.disabled = roundLog.length === 0;
         stopBtn.disabled = true;
@@ -2092,6 +2165,8 @@
         if (voting) return;
         if (playing) stopPlayback();
         roundLog = [];
+        tastes = [];
+        voterChoices = [];
         previousWinnerIdx = -1;
         playheadFrac = -1;
         lcdRound.textContent = '000';

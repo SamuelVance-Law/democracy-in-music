@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CH·SYSTEM — Choreography · Democracy in Music</title>
     <meta property="og:title" content="Choreography · Democracy in Music">
-    <meta property="og:description" content="The body as a musical instrument. Six dancers, each with their own tempo; when they fall in step the music finds a pattern.">
+    <meta property="og:description" content="The body as a musical instrument. A small ensemble of dancers, each with their own tempo. When they fall in step the music finds a pattern.">
     <meta property="og:image" content="https://democracyinmusic.com/ogimage.png">
     <meta property="og:url" content="https://democracyinmusic.com/choreography.html">
     <meta name="twitter:card" content="summary_large_image">
@@ -424,6 +424,7 @@
             transform-origin: 50% 24px;
             border-radius: 1px;
         }
+        .knob:focus-visible { outline: 2px solid var(--bbg-cyan); outline-offset: 2px; }
         .knob-tickring {
             position: absolute;
             inset: -6px;
@@ -1008,9 +1009,9 @@
 
                 <div class="stepper-group">
                     <div class="stepper">
-                        <button id="dancerMinus" type="button">−</button>
+                        <button id="dancerMinus" type="button" aria-label="Remove a dancer">−</button>
                         <div class="stepper-val" id="dancerCount">4</div>
-                        <button id="dancerPlus" type="button">+</button>
+                        <button id="dancerPlus" type="button" aria-label="Add a dancer">+</button>
                     </div>
                     <div class="stepper-label">dancers</div>
                 </div>
@@ -1285,6 +1286,18 @@
         knob.addEventListener('pointercancel', up);
         knob.addEventListener('lostpointercapture', up);
         knob.addEventListener('dblclick', function() { update(opts.toFrac(opts.defaultValue)); });
+        // keyboard: arrow keys turn the knob, Home resets it
+        knob.tabIndex = 0;
+        knob.setAttribute('role', 'slider');
+        knob.setAttribute('aria-label', knobId.replace('knob', ''));
+        knob.setAttribute('aria-valuetext', knobId === 'knobSync' ? Math.round(value * 100) + ' percent' : String(value));
+        knob.addEventListener('keydown', function(e) {
+            var step = e.shiftKey ? 0.10 : 0.02;
+            if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { update(frac + step); e.preventDefault(); }
+            else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { update(frac - step); e.preventDefault(); }
+            else if (e.key === 'Home') { update(opts.toFrac(opts.defaultValue)); e.preventDefault(); }
+            knob.setAttribute('aria-valuetext', knobId === 'knobSync' ? Math.round(value * 100) + ' percent' : String(value));
+        });
     }
     attachKnob('knobSync', {
         initial: 0.85, defaultValue: 0.85,
@@ -1767,11 +1780,14 @@
 
     function updateAudio() {
         if (!audioCtx || !isPlaying) return;
+        // Keep a large ensemble from overloading the output when everyone lands
+        // on the same beat. Four dancers or fewer sound exactly as before.
+        var ensembleGain = Math.min(1, 2 / Math.sqrt(Math.max(1, dancers.length)));
         if (soundMode === 'arpeggio') {
             dancers.forEach(function(d, i) {
                 if (d.arpStep !== d.lastArpStep) {
                     var freq = ARP_NOTES[d.arpStep];
-                    var vol = 0.18 * (0.6 + d.energy * 0.6);
+                    var vol = 0.18 * (0.6 + d.energy * 0.6) * ensembleGain;
                     playArpNote(freq, vol);
                     d.lastArpStep = d.arpStep;
                     tapeEvents.push({ idx: i, time: time, vol: vol });
@@ -1781,7 +1797,7 @@
             dancers.forEach(function(d, i) {
                 if (d.phaseStep !== d.lastPhaseStep) {
                     var freq = PHASE_NOTES[d.phaseStep];
-                    var vol = 0.10 * (0.6 + d.energy * 0.6);
+                    var vol = 0.10 * (0.6 + d.energy * 0.6) * ensembleGain;
                     var dur = 0.5;
                     playPhaseNote(freq, vol, dur);
                     d.lastPhaseStep = d.phaseStep;
@@ -1790,11 +1806,11 @@
             });
         } else if (soundMode === 'partials') {
             // continuous: drive amplitude by dancer energy
-            dancers.forEach(function(d, i) {
-                if (i >= dancerAudio.length) return;
-                var a = dancerAudio[i];
+            // every partial is visited, so a dancer who has left the stage falls silent
+            dancerAudio.forEach(function(a, i) {
                 if (a.type !== 'partial' || !a.gain) return;
-                var target = Math.max(0, Math.min(1, d.energy * 0.6)) * 0.18 / Math.max(1, dancers.length);
+                var d = dancers[i];
+                var target = d ? Math.max(0, Math.min(1, d.energy * 0.6)) * 0.18 / Math.max(1, dancers.length) : 0;
                 a.gain.gain.linearRampToValueAtTime(target, audioCtx.currentTime + 0.05);
                 a.gain2.gain.linearRampToValueAtTime(target, audioCtx.currentTime + 0.05);
             });

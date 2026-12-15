@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>MI·CANVAS — Keeper · Democracy in Music</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;1,400&family=Hanken+Grotesk:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <script src="canvas-config.js"></script>
+    <style>
+        :root { --cream: #E8E2D0; --cream-deep: #D6CFB8; --cream-edge: #C4BCA1; --ink: #15140F; --ink-soft: #2A2823; --ink-mid: #4A463E; --table: #C7C0AC; --red: #D43030; --green: #4FB85F; --yellow: #F0C840; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Hanken Grotesk', system-ui, sans-serif; background: var(--table); color: var(--ink); min-height: 100vh; padding: 32px 16px 56px; -webkit-font-smoothing: antialiased; }
+        a.home { font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--ink-mid); text-decoration: none; }
+        .card { max-width: 620px; margin: 18px auto 0; background: var(--cream); border-radius: 14px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.65), 0 12px 28px rgba(0,0,0,0.18); }
+        .head { padding: 16px 26px 12px; border-bottom: 1px dashed rgba(0,0,0,0.18); display: flex; align-items: baseline; gap: 10px; }
+        .head .model { font-size: 16px; font-weight: 800; }
+        .head .name { font-size: 10px; font-weight: 700; letter-spacing: 2.5px; text-transform: uppercase; color: var(--ink-mid); }
+        .body { padding: 18px 26px 24px; }
+        h2 { font-size: 9px; font-weight: 800; letter-spacing: 2.4px; text-transform: uppercase; color: var(--ink-mid); margin: 22px 0 8px; }
+        h2:first-child { margin-top: 0; }
+        p.note { font-family: 'EB Garamond', Georgia, serif; font-style: italic; font-size: 15px; line-height: 1.5; color: var(--ink-soft); margin-bottom: 10px; }
+        input[type=text], input[type=password] { width: 100%; font: 500 15px 'Hanken Grotesk', sans-serif; padding: 10px 12px; border: 0; border-radius: 6px; background: var(--cream-deep); color: var(--ink); box-shadow: inset 0 1px 2px rgba(0,0,0,0.18); }
+        .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+        .row input { flex: 1; min-width: 180px; }
+        button { font: 800 10px 'Hanken Grotesk', sans-serif; letter-spacing: 1.6px; text-transform: uppercase; padding: 11px 16px; border: 0; border-radius: 5px; cursor: pointer; background: var(--ink); color: var(--yellow); }
+        button.plain { background: var(--cream-deep); color: var(--ink); box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 1px 2px rgba(0,0,0,0.18); }
+        button.danger { background: var(--red); color: #fff; }
+        button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid #50C8E6; outline-offset: 2px; }
+        .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+        .stat { background: #000; border-radius: 6px; padding: 9px 10px; color: #F0C040; font-family: 'JetBrains Mono', monospace; }
+        .stat .k { font: 800 8px 'Hanken Grotesk', sans-serif; letter-spacing: 1.4px; text-transform: uppercase; opacity: 0.75; display: block; margin-bottom: 3px; }
+        .stat .v { font-size: 16px; font-weight: 700; }
+        .names { max-height: 340px; overflow-y: auto; border-top: 1px dashed rgba(0,0,0,0.18); }
+        .n { display: flex; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px dashed rgba(0,0,0,0.10); font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+        .n .nm { flex: 1; overflow-wrap: anywhere; }
+        .n .when { font-size: 9px; color: var(--ink-mid); white-space: nowrap; }
+        .n.pending .nm { opacity: 0.55; }
+        .n button { padding: 6px 10px; font-size: 9px; }
+        #msg { min-height: 18px; font-size: 12px; font-weight: 700; margin-top: 10px; }
+        #msg.bad { color: var(--red); }
+        .links a { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--ink-mid); margin-right: 14px; }
+        [hidden] { display: none !important; }
+        @media (max-width: 520px) { .stats { grid-template-columns: repeat(2, 1fr); } .body { padding: 16px 18px 20px; } }
+    </style>
+</head>
+<body>
+<a class="home" href="canvas.html">← the canvas</a>
+
+<div class="card">
+    <div class="head"><span class="model">MI·CANVAS</span><span class="name">keeper</span></div>
+    <div class="body">
+
+        <div id="gate">
+            <p class="note">This page is for whoever keeps the standing canvas. It needs the keeper key, the one set as ADMIN_KEY on the server.</p>
+            <label for="key"><h2>keeper key</h2></label>
+            <div class="row">
+                <input type="password" id="key" autocomplete="off">
+                <button id="enter">open</button>
+            </div>
+        </div>
+
+        <div id="panel" hidden>
+            <h2>this sitting</h2>
+            <div class="stats">
+                <div class="stat"><span class="k">sitting</span><span class="v" id="sSitting">0</span></div>
+                <div class="stat"><span class="k">co-authors</span><span class="v" id="sAuthors">0</span></div>
+                <div class="stat"><span class="k">touches</span><span class="v" id="sTouches">0</span></div>
+                <div class="stat"><span class="k">state</span><span class="v" id="sState">open</span></div>
+            </div>
+
+            <label for="title"><h2>title</h2></label>
+            <div class="row">
+                <input type="text" id="title" maxlength="120" placeholder="Untitled">
+                <button class="plain" id="saveTitle">save title</button>
+            </div>
+
+            <h2>pause</h2>
+            <p class="note">Pausing stops anyone joining or touching. Nothing is lost, and everyone can still look and listen. Use it if trolls come knocking, then remove what they left.</p>
+            <button class="plain" id="lock">pause the canvas</button>
+
+            <h2>names, newest first</h2>
+            <p class="note">Removing a name takes that person's touch out of the terrain as well. Press remove, then press it again to confirm.</p>
+            <div class="names" id="names"></div>
+            <div class="row"><button class="plain" id="more" hidden>earlier names</button><button class="plain" id="refresh">refresh</button></div>
+
+            <h2>close the sitting</h2>
+            <p class="note">Closing keeps this sitting as a finished piece, with its terrain, title and names, and opens an empty canvas where everyone may touch again. It cannot be undone.</p>
+            <div class="row">
+                <input type="text" id="nextTitle" maxlength="120" placeholder="Title for the next sitting (optional)">
+                <button class="danger" id="close">close this sitting</button>
+            </div>
+
+            <h2>keep a copy</h2>
+            <div class="links"><a id="xManifest" href="#">manifest (JSON)</a><a id="xCredits" href="#">credits (text)</a></div>
+        </div>
+
+        <div id="msg" role="status"></div>
+    </div>
+</div>
+
+<script>
+(function() {
+    'use strict';
+    var SERVER = (new URLSearchParams(location.search).get('server') || window.MIRO_CANVAS_SERVER || '').replace(/\/+$/, '');
+    var $ = function(id) { return document.getElementById(id); };
+    var key = '';
+    try { key = sessionStorage.getItem('dim-keeper-key') || ''; } catch (_) {}
+    var names = [], oldest = null, locked = false;
+
+    function msg(text, bad) { $('msg').textContent = text; $('msg').className = bad ? 'bad' : ''; }
+    function call(path, body) {
+        return fetch(SERVER + '/admin/' + path, {
+            method: body === undefined ? 'GET' : 'POST',
+            headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body)
+        }).then(function(r) { return r.json().then(function(d) { if (!r.ok) throw new Error(d.error || 'failed'); return d; }); });
+    }
+    // a button that must be pressed twice
+    function twice(btn, label, confirmLabel, action) {
+        var armed = false, timer = null;
+        btn.addEventListener('click', function() {
+            if (!armed) { armed = true; btn.textContent = confirmLabel; timer = setTimeout(function() { armed = false; btn.textContent = label; }, 4000); return; }
+            clearTimeout(timer); armed = false; btn.textContent = label; action();
+        });
+    }
+    function showState(s) {
+        $('sSitting').textContent = s.sitting; $('sAuthors').textContent = s.authors; $('sTouches').textContent = s.touches;
+        locked = !!s.locked; $('sState').textContent = locked ? 'paused' : 'open';
+        $('lock').textContent = locked ? 'reopen the canvas' : 'pause the canvas';
+        if (document.activeElement !== $('title')) $('title').value = s.title || '';
+    }
+    function renderNames() {
+        var box = $('names'); box.textContent = '';
+        if (!names.length) { var e = document.createElement('p'); e.className = 'note'; e.style.marginTop = '8px'; e.textContent = 'Nobody has joined this sitting yet.'; box.appendChild(e); return; }
+        names.forEach(function(n) {
+            var row = document.createElement('div'); row.className = 'n' + (n.touched ? '' : ' pending');
+            var nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = n.name + (n.touched ? '' : ' (joined, no touch yet)');
+            var when = document.createElement('span'); when.className = 'when'; when.textContent = n.joinedAt.slice(0, 16).replace('T', ' ');
+            var b = document.createElement('button'); b.className = 'plain'; b.textContent = 'remove';
+            twice(b, 'remove', 'really remove?', function() {
+                call('remove', { id: n.id }).then(function() { msg('Removed ' + n.name + '.'); names = names.filter(function(x) { return x.id !== n.id; }); renderNames(); refresh(false); })
+                    .catch(function(e) { msg(e.message, true); });
+            });
+            row.appendChild(nm); row.appendChild(when); row.appendChild(b); box.appendChild(row);
+        });
+    }
+    function loadNames(earlier) {
+        var url = SERVER + '/registry?limit=200' + (earlier && oldest ? '&before=' + encodeURIComponent(oldest) : '');
+        return fetch(url).then(function(r) { return r.json(); }).then(function(d) {
+            if (!earlier) names = [];
+            var have = {}; names.forEach(function(n) { have[n.id] = 1; });
+            d.names.forEach(function(n) { if (!have[n.id]) names.push(n); });
+            if (names.length) oldest = names[names.length - 1].joinedAt;
+            $('more').hidden = !d.more; renderNames();
+        });
+    }
+    function refresh(withNames) {
+        return call('check').then(function(s) { showState(s); if (withNames !== false) return loadNames(false); });
+    }
+    function open() {
+        if (!/^https?:\/\//.test(SERVER) || SERVER.indexOf('YOUR-SUBDOMAIN') !== -1) { msg('No server address yet. Set it in canvas-config.js.', true); return; }
+        refresh().then(function() {
+            try { sessionStorage.setItem('dim-keeper-key', key); } catch (_) {}
+            $('gate').hidden = true; $('panel').hidden = false; msg('');
+            $('xManifest').href = SERVER + '/export/manifest'; $('xCredits').href = SERVER + '/export/credits';
+        }).catch(function(e) { msg(e.message === 'wrong key' ? 'That is not the key.' : e.message, true); });
+    }
+    $('enter').addEventListener('click', function() { key = $('key').value.trim(); open(); });
+    $('key').addEventListener('keydown', function(e) { if (e.key === 'Enter') { key = $('key').value.trim(); open(); } });
+    $('saveTitle').addEventListener('click', function() { call('title', { title: $('title').value }).then(function(d) { msg('Title saved.'); $('title').value = d.title; }).catch(function(e) { msg(e.message, true); }); });
+    $('lock').addEventListener('click', function() { call('lock', { locked: !locked }).then(function(d) { msg(d.locked ? 'The canvas is paused.' : 'The canvas is open again.'); refresh(false); }).catch(function(e) { msg(e.message, true); }); });
+    $('refresh').addEventListener('click', function() { refresh().then(function() { msg('Up to date.'); }).catch(function(e) { msg(e.message, true); }); });
+    $('more').addEventListener('click', function() { loadNames(true); });
+    twice($('close'), 'close this sitting', 'really close it?', function() {
+        call('close', { nextTitle: $('nextTitle').value }).then(function(d) { msg('Sitting ' + d.closed + ' is closed and kept. Sitting ' + d.sitting + ' is open.'); $('nextTitle').value = ''; refresh(); }).catch(function(e) { msg(e.message, true); });
+    });
+    if (key) open();
+})();
+</script>
+</body>
+</html>
