@@ -893,6 +893,21 @@
     var stopBtn     = document.getElementById('stopBtn');
     var clearBtn    = document.getElementById('clearBtn');
     var startOverlay = document.getElementById('startOverlay');
+    // When embedded in the guide, the iframe is as tall as the whole prototype,
+    // so centre the power-on card in the part of the iframe that is on screen.
+    (function fitStartToFrame() {
+        if (window.self === window.top || !startOverlay || !window.IntersectionObserver) return;
+        var steps = [];
+        for (var i = 0; i <= 100; i++) steps.push(i / 100);
+        var io = new IntersectionObserver(function(entries) {
+            if (startOverlay.style.display === 'none') { io.disconnect(); return; }
+            var ir = entries[entries.length - 1].intersectionRect;
+            if (!(ir.bottom - ir.top > 0)) return;
+            startOverlay.style.paddingTop = ir.top + 'px';
+            startOverlay.style.paddingBottom = (window.innerHeight - ir.bottom) + 'px';
+        }, { threshold: steps });
+        io.observe(startOverlay);
+    })();
     var startBtn    = document.getElementById('startBtn');
 
     // ============== VOTER GENERATION (spatial clustering) ==============
