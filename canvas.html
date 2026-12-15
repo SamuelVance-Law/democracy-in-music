@@ -1625,7 +1625,7 @@
         if (viewOnly) { say('CLOSED', 'this sitting is finished'); return; }
         if (!you) { openJoin(); return; }
         if (you.touched) { say('PLACED', 'your touch is the ringed one'); return; }
-        if (locked) { say('RESTING', 'the canvas is paused for now'); return; }
+        if (locked) { say('OFFLINE', 'the canvas is offline, come back soon'); return; }
         if (!send({ t: 'touch', col: col, row: row })) say('OFFLINE', 'not connected, try again in a moment');
     }
     // A tap or click places the touch. A swipe that starts on the canvas scrolls
@@ -2249,7 +2249,7 @@
         joinBtn.hidden = !!you || viewOnly;
         if (viewOnly) drawPrompt.textContent = '';
         else if (!wsOpen) drawPrompt.textContent = configured ? 'connecting to the canvas' : 'the canvas is not connected yet';
-        else if (locked) drawPrompt.textContent = 'the canvas is resting';
+        else if (locked) drawPrompt.textContent = 'the canvas is offline';
         else if (!you) drawPrompt.textContent = 'join to place your touch';
         else if (!you.touched) drawPrompt.textContent = 'touch once to place your voice';
         else drawPrompt.textContent = '';
@@ -2260,7 +2260,7 @@
         drawPrompt.style.textShadow = voteCount > 0 ? '0 1px 6px rgba(0,0,0,0.7)' : '';
         if (viewOnly) return;
         if (!wsOpen) say(configured ? 'OFFLINE' : 'NOT SET UP', configured ? 'trying to reach the canvas' : 'no server address yet');
-        else if (locked) say('RESTING', 'the canvas is paused for now');
+        else if (locked) say('OFFLINE', 'the canvas is offline, come back soon');
         else if (!you) say('OPEN', 'join to add your touch');
         else if (!you.touched) say(you.name.toUpperCase(), 'touch the canvas once');
         else say(you.name.toUpperCase(), 'your touch is ringed · press scan');

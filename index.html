@@ -561,19 +561,14 @@
         }
         .proto-card:hover .proto-name { color: var(--mid); }
         /* The standing canvas: one wide card under the six, with a live picture of the canvas */
-        .proto-wide { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; }
-        .proto-wide .proto-illu { aspect-ratio: auto; min-height: 220px; border-bottom: none; border-right: 1px solid var(--rule-light); background: #1a7abf; }
-        .proto-wide .proto-illu canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
-        .proto-wide .proto-card-body { display: flex; flex-direction: column; justify-content: center; padding: 26px 30px; }
+        .proto-wide { grid-column: 1 / -1; }
+        /* same 8:3 shape as the canvas itself (64 by 24 cells), so the picture is true to it */
+        .proto-wide .proto-illu { aspect-ratio: 8 / 3; background: #1a7abf; }
+        .proto-wide .proto-illu canvas { width: 100%; height: 100%; display: block; }
         .proto-wide .proto-name { font-size: 1.35rem; }
         .proto-live { margin-top: 14px; font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; letter-spacing: 0.08em; color: var(--card-c, var(--dim)); filter: brightness(0.8); }
         .proto-live:empty { display: none; }
         .proto-go { margin-top: 16px; font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink); }
-        @media (max-width: 600px) {
-            .proto-wide { grid-template-columns: 1fr; }
-            .proto-wide .proto-illu { aspect-ratio: 2 / 1; min-height: 0; border-right: none; border-bottom: 1px solid var(--rule-light); }
-            .proto-wide .proto-card-body { padding: 22px 24px 24px; }
-        }
         .proto-card:hover .proto-code { color: var(--card-c, var(--mid)); filter: brightness(0.88); }
 
         /* ── Footer ── */
@@ -820,7 +815,7 @@
                 </div>
             </a>
             <a class="proto-card proto-wide" href="canvas.html" style="--card-c: var(--c-miro)">
-                <div class="proto-illu"><canvas id="canvasPreview" width="960" height="480" role="img" aria-label="The standing canvas as it looks right now"></canvas></div>
+                <div class="proto-illu"><canvas id="canvasPreview" width="1200" height="450" role="img" aria-label="The standing canvas as it looks right now"></canvas></div>
                 <div class="proto-card-body">
                     <div class="proto-code">MI·Canvas</div>
                     <div class="proto-name">The Standing Canvas</div>

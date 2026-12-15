@@ -77,9 +77,9 @@
                 <button class="plain" id="saveTitle">save title</button>
             </div>
 
-            <h2>pause</h2>
-            <p class="note">Pausing stops anyone joining or touching. Nothing is lost, and everyone can still look and listen. Use it if trolls come knocking, then remove what they left.</p>
-            <button class="plain" id="lock">pause the canvas</button>
+            <h2>offline</h2>
+            <p class="note">Taking the canvas offline stops anyone joining or touching. Nothing is lost, and everyone can still look and listen. Use it if trolls come knocking, then remove what they left.</p>
+            <button class="plain" id="lock">take the canvas offline</button>
 
             <h2>names, newest first</h2>
             <p class="note">Removing a name takes that person's touch out of the terrain as well. Press remove, then press it again to confirm.</p>
@@ -128,8 +128,8 @@
     }
     function showState(s) {
         $('sSitting').textContent = s.sitting; $('sAuthors').textContent = s.authors; $('sTouches').textContent = s.touches;
-        locked = !!s.locked; $('sState').textContent = locked ? 'paused' : 'open';
-        $('lock').textContent = locked ? 'reopen the canvas' : 'pause the canvas';
+        locked = !!s.locked; $('sState').textContent = locked ? 'offline' : 'open';
+        $('lock').textContent = locked ? 'bring the canvas back' : 'take the canvas offline';
         if (document.activeElement !== $('title')) $('title').value = s.title || '';
     }
     function renderNames() {
@@ -171,7 +171,7 @@
     $('enter').addEventListener('click', function() { key = $('key').value.trim(); open(); });
     $('key').addEventListener('keydown', function(e) { if (e.key === 'Enter') { key = $('key').value.trim(); open(); } });
     $('saveTitle').addEventListener('click', function() { call('title', { title: $('title').value }).then(function(d) { msg('Title saved.'); $('title').value = d.title; }).catch(function(e) { msg(e.message, true); }); });
-    $('lock').addEventListener('click', function() { call('lock', { locked: !locked }).then(function(d) { msg(d.locked ? 'The canvas is paused.' : 'The canvas is open again.'); refresh(false); }).catch(function(e) { msg(e.message, true); }); });
+    $('lock').addEventListener('click', function() { call('lock', { locked: !locked }).then(function(d) { msg(d.locked ? 'The canvas is offline.' : 'The canvas is open again.'); refresh(false); }).catch(function(e) { msg(e.message, true); }); });
     $('refresh').addEventListener('click', function() { refresh().then(function() { msg('Up to date.'); }).catch(function(e) { msg(e.message, true); }); });
     $('more').addEventListener('click', function() { loadNames(true); });
     twice($('close'), 'close this sitting', 'really close it?', function() {
