@@ -2074,13 +2074,49 @@
     var manualToggle = document.getElementById('manualToggle');
     var manualOverlay = document.getElementById('manualOverlay');
     var manualClose = document.getElementById('manualClose');
+    // Embedded in an iframe (guide.html sizes each iframe to its full content
+    // height), position:fixed and 100vh refer to the whole iframe, not the part
+    // on screen. Centre the card in, and cap it to, the visible band instead.
+    // Opened directly (not framed) this is a no-op.
+    var manualCard = manualOverlay ? manualOverlay.querySelector('.manual-card') : null;
+    var manualIO = null;
+    function fitManual(top, bottom) {
+        if (!manualCard || !(bottom - top > 0)) return;
+        manualOverlay.style.paddingTop = (top + 24) + 'px';
+        manualOverlay.style.paddingBottom = (window.innerHeight - bottom + 24) + 'px';
+        manualCard.style.maxHeight = Math.max(160, bottom - top - 48) + 'px';
+    }
+    function fitManualToFrame() {
+        if (window.self === window.top) return;
+        try {
+            var fe = window.frameElement;
+            if (fe) {
+                var y = fe.getBoundingClientRect().top + fe.clientTop;
+                fitManual(Math.max(0, -y), Math.min(window.innerHeight, fe.ownerDocument.defaultView.innerHeight - y));
+            }
+        } catch (err) {}
+        if (!manualIO && window.IntersectionObserver) {
+            var steps = [];
+            for (var i = 0; i <= 100; i++) steps.push(i / 100);
+            manualIO = new IntersectionObserver(function(entries) {
+                var ir = entries[entries.length - 1].intersectionRect;
+                if (manualOverlay.classList.contains('open')) fitManual(ir.top, ir.bottom);
+            }, { threshold: steps });
+        }
+        if (manualIO) manualIO.observe(manualOverlay);
+    }
     function openManual() {
         manualOverlay.classList.add('open');
         document.body.style.overflow = 'hidden';
+        fitManualToFrame();
     }
     function closeManual() {
         manualOverlay.classList.remove('open');
         document.body.style.overflow = '';
+        if (manualIO) manualIO.unobserve(manualOverlay);
+        manualOverlay.style.removeProperty('padding-top');
+        manualOverlay.style.removeProperty('padding-bottom');
+        if (manualCard) manualCard.style.removeProperty('max-height');
     }
     if (manualToggle) manualToggle.addEventListener('click', openManual);
     if (manualClose) manualClose.addEventListener('click', closeManual);
