@@ -899,21 +899,6 @@
     var stopBtn     = document.getElementById('stopBtn');
     var clearBtn    = document.getElementById('clearBtn');
     var startOverlay = document.getElementById('startOverlay');
-    // When embedded in the guide, the iframe is as tall as the whole prototype,
-    // so centre the power-on card in the part of the iframe that is on screen.
-    (function fitStartToFrame() {
-        if (window.self === window.top || !startOverlay || !window.IntersectionObserver) return;
-        var steps = [];
-        for (var i = 0; i <= 100; i++) steps.push(i / 100);
-        var io = new IntersectionObserver(function(entries) {
-            if (startOverlay.style.display === 'none') { io.disconnect(); return; }
-            var ir = entries[entries.length - 1].intersectionRect;
-            if (!(ir.bottom - ir.top > 0)) return;
-            startOverlay.style.paddingTop = ir.top + 'px';
-            startOverlay.style.paddingBottom = (window.innerHeight - ir.bottom) + 'px';
-        }, { threshold: steps });
-        io.observe(startOverlay);
-    })();
     var startBtn    = document.getElementById('startBtn');
 
     // ============== VOTER GENERATION (spatial clustering) ==============
@@ -1703,5 +1688,33 @@
 })();
 </script>
 
+<script>
+// Keep the rack as tall as its modules. Otherwise the rack becomes a small
+// scroll area of its own, and inside the guide it swallows the reader's scroll.
+(function() {
+    var rack = document.querySelector('.rack');
+    if (!rack) return;
+    var mods = rack.querySelectorAll('.module');
+    var queued = false;
+    function fit() {
+        queued = false;
+        rack.style.height = '';
+        var top = rack.getBoundingClientRect().top, cssH = rack.offsetHeight, need = 0, stacked = true;
+        for (var i = 0; i < mods.length; i++) {
+            if (getComputedStyle(mods[i]).position !== 'absolute') continue;
+            stacked = false;
+            need = Math.max(need, mods[i].getBoundingClientRect().bottom - top);
+        }
+        if (!stacked && need + 8 > cssH) rack.style.height = Math.ceil(need + 8) + 'px';
+    }
+    function queue() { if (!queued) { queued = true; requestAnimationFrame(fit); } }
+    fit();
+    window.addEventListener('load', queue);
+    window.addEventListener('resize', queue);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(queue);
+    if (window.ResizeObserver) { var ro = new ResizeObserver(queue); for (var i = 0; i < mods.length; i++) ro.observe(mods[i]); }
+    if (window.MutationObserver) { var mo = new MutationObserver(queue); for (var j = 0; j < mods.length; j++) mo.observe(mods[j], { attributes: true, attributeFilter: ['style'] }); }
+})();
+</script>
 </body>
 </html>

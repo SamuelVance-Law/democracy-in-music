@@ -560,6 +560,20 @@
             font-size: 0.85rem; color: var(--mid); line-height: 1.6;
         }
         .proto-card:hover .proto-name { color: var(--mid); }
+        /* The standing canvas: one wide card under the six, with a live picture of the canvas */
+        .proto-wide { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; }
+        .proto-wide .proto-illu { aspect-ratio: auto; min-height: 220px; border-bottom: none; border-right: 1px solid var(--rule-light); background: #1a7abf; }
+        .proto-wide .proto-illu canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+        .proto-wide .proto-card-body { display: flex; flex-direction: column; justify-content: center; padding: 26px 30px; }
+        .proto-wide .proto-name { font-size: 1.35rem; }
+        .proto-live { margin-top: 14px; font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; letter-spacing: 0.08em; color: var(--card-c, var(--dim)); filter: brightness(0.8); }
+        .proto-live:empty { display: none; }
+        .proto-go { margin-top: 16px; font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink); }
+        @media (max-width: 600px) {
+            .proto-wide { grid-template-columns: 1fr; }
+            .proto-wide .proto-illu { aspect-ratio: 2 / 1; min-height: 0; border-right: none; border-bottom: 1px solid var(--rule-light); }
+            .proto-wide .proto-card-body { padding: 22px 24px 24px; }
+        }
         .proto-card:hover .proto-code { color: var(--card-c, var(--mid)); filter: brightness(0.88); }
 
         /* ── Footer ── */
@@ -805,6 +819,17 @@
                     <div class="proto-desc">The body as musical instrument. A small ensemble of dancers, each with their own tempo. When they fall in step the music takes on a recognizable pattern; when they scatter, it could fall into dissonance.</div>
                 </div>
             </a>
+            <a class="proto-card proto-wide" href="canvas.html" style="--card-c: var(--c-miro)">
+                <div class="proto-illu"><canvas id="canvasPreview" width="960" height="480" role="img" aria-label="The standing canvas as it looks right now"></canvas></div>
+                <div class="proto-card-body">
+                    <div class="proto-code">MI·Canvas</div>
+                    <div class="proto-name">The Standing Canvas</div>
+                    <div class="proto-method">Shared · Open Now</div>
+                    <div class="proto-desc">The one instrument here that is not single player. Everyone who visits can add their name and place one touch, and the canvas keeps them all. The picture shows the canvas as it stands right now.</div>
+                    <div class="proto-live" id="canvasLive"></div>
+                    <div class="proto-go">Add your touch →</div>
+                </div>
+            </a>
         </div>
     </div>
 </div>
@@ -1047,6 +1072,31 @@
             resetToDefault();
         }
     });
+})();
+</script>
+<script src="canvas-config.js"></script>
+<script>
+// Live picture of the standing canvas on its card. If the server can't be
+// reached the card simply stays a plain blue panel.
+(function() {
+    var cv = document.getElementById('canvasPreview'), live = document.getElementById('canvasLive');
+    var server = window.MIRO_CANVAS_SERVER;
+    if (!cv || !server || /YOUR-SUBDOMAIN/.test(server) || !window.fetch) return;
+    fetch(server.replace(/\/$/, '') + '/state').then(function(r) { return r.json(); }).then(function(s) {
+        var bin = atob(s.grid), u8 = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        var g = new Float32Array(u8.buffer), cols = s.cols, rows = s.rows, max = s.max || 1;
+        var ctx = cv.getContext('2d'), cw = cv.width / cols, ch = cv.height / rows;
+        for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+            var n = g[r * cols + c] / max; if (!(n > 0.05)) continue;
+            ctx.fillStyle = 'rgba(8,8,12,' + (0.55 + 0.40 * Math.sqrt(n)) + ')';
+            ctx.beginPath();
+            ctx.arc((c + 0.5) * cw, (r + 0.5) * ch, cw * (0.30 + 3.2 * Math.pow(n, 0.6)), 0, Math.PI * 2);
+            ctx.fill();
+        }
+        var a = s.authors | 0;
+        live.textContent = a === 0 ? 'Nobody yet. Be the first.' : a === 1 ? '1 co-author so far' : a + ' co-authors so far';
+    }).catch(function() {});
 })();
 </script>
 </body>
