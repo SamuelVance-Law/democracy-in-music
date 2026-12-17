@@ -20,6 +20,7 @@ From then on every push to the repository redeploys the Worker. The canvas and t
 - **Pause** the canvas: nobody can join or touch, everyone can still look and listen.
 - **Remove a name.** That person's touch leaves the terrain with it, and so do their email and claim code.
 - **See the emails**, which nobody else can, and download them as a contact list for any sitting.
+- **Confirm an email by hand**, for someone whose link never arrived. It is beside their address once the emails are shown.
 - **Check a claim code.** If someone says a mark is theirs, they give you their code and the page tells you whose it is.
 - **Close the sitting.** It is kept as a finished piece, with its terrain, title and names, and an empty canvas opens where everyone may touch again. This cannot be undone.
 - Download the manifest (JSON) or the credits (text), for the open sitting or a closed one.
@@ -28,16 +29,30 @@ A sitting lasts until you close it. There is no timer.
 
 ## The rules it keeps
 
-- One touch per person, where "person" means one browser. A random id is kept in the browser's storage. Someone who clears it, or opens a private window, can join again. It is an honour system with guards on it.
-- At most 40 new people an hour from one network address. That is enough for a classroom and tiring for a troll. To change it, add a variable `JOINS_PER_HOUR`. Addresses are counted in memory for an hour and never stored.
+- One touch per person. A random id is kept in the browser's storage, so one browser is one person. Someone who clears it, or opens a private window, can join again, but once emails are confirmed (below) they need another mailbox to place another touch.
+- At most 40 new people an hour from one network address. That is enough for a classroom and tiring for a troll. To change it, add `"JOINS_PER_HOUR": "100"` to `vars` in `wrangler.jsonc`. Addresses are counted in memory for an hour and never stored.
 - Names are tidied on the way in: single spaces, no control characters, sixty characters at most.
 - The grid is 64 by 24, the same as the single-player Miro.
 
 ## What is stored
 
-For each person: the name they typed, their email, the time they joined, the cell they touched and when, their browser's random id, and the fingerprint of their claim code. Nothing else. Removing a name deletes all of it.
+For each person: the name they typed, their email and whether it has been confirmed, the time they joined, the cell they touched and when, their browser's random id, and the fingerprint of their claim code. Nothing else. Removing a name deletes all of it.
 
-Names and touches are public. The email is private. It is asked for so that a co-author can be reached about the work, and it is only ever sent to the keeper routes, which need the key. It is not in the registry, the manifest, the credits or anything other visitors are sent. The address is not checked by sending mail to it, so a mistyped one is stored as typed.
+Names and touches are public. The email is private. It is asked for so that a co-author can be reached about the work, and it is only ever sent to the keeper routes, which need the key. It is not in the registry, the manifest, the credits or anything other visitors are sent.
+
+## Confirming emails
+
+When the Worker has a secret called `RESEND_API_KEY`, an email has to be confirmed before a touch can be locked in. Without the secret nothing is sent and nothing has to be confirmed.
+
+- Joining sends one email with a link, through [Resend](https://resend.com). The email carries nothing a stranger typed, only the link. The address passes through Resend on its way, and is not stored anywhere else.
+- People can try spots straight away. LOCK IT IN becomes available when the link has been followed, on any device, and the open page hears of it at once.
+- One mailbox, one touch in a sitting. The same address written another way counts as the same mailbox: capitals are ignored, a `+tag` is dropped, and so are Gmail's dots.
+- Someone who confirmed an address from a browser is not asked again in later sittings from that browser.
+- RESEND on the page sends a new link, which replaces the old one. There is a minute between two emails to one person, at most 5 to one person in a sitting, and at most 3 a day to any one address whoever asks, so the canvas cannot be used to pester somebody.
+- At most 90 confirmation emails go out in 24 hours, because Resend's free plan stops at 100 a day. When that is reached people can still join and try spots, and are told to press RESEND tomorrow. On a paid Resend plan, raise it with `"MAILS_PER_DAY": "2000"` in `vars`.
+- The sender, the reply address and the site the link points to are `MAIL_FROM`, `MAIL_REPLY_TO` and `SITE_URL` in `vars` in `wrangler.jsonc`. The sender's domain has to be verified in Resend.
+
+To set it up: verify the domain in Resend, create an API key with sending access only, and add it to the Worker as a secret called `RESEND_API_KEY` (Settings, Variables and Secrets, type Secret). The key never goes in this repository.
 
 ## Claim codes
 
@@ -60,7 +75,8 @@ At the time of writing Cloudflare's free plan allows 100,000 Durable Object requ
 | `/registry` | Names, newest first, in pages |
 | `/sittings`, `/sitting/N` | Closed sittings |
 | `/export/manifest`, `/export/credits` | Downloads for the open sitting, or a closed one with `?sitting=N` |
-| `/admin/...` | Keeper actions; need the key. `/admin/contacts` lists the emails and `/admin/verify` checks a claim code |
+| `/confirm` | Where the link in the confirmation email ends up (the page posts the token here) |
+| `/admin/...` | Keeper actions; need the key. `/admin/contacts` lists the emails, `/admin/verify` checks a claim code and `/admin/confirm` confirms an email by hand |
 | `/healthz` | Answers `ok` |
 
 ## Working on it locally (optional)
@@ -72,4 +88,6 @@ npm run dev          # serves on http://127.0.0.1:8787
 CANVAS_URL=http://127.0.0.1:8787 npm test
 ```
 
-The tests add names, remove them and close sittings, so only ever point them at a local server. `LOAD=1000 npm test` raises the crowd. To try the pages against a local server, open `canvas.html?server=http://127.0.0.1:8787`.
+The tests add names, remove them and close sittings, so only ever point them at a local server. `LOAD=1000 npm test` raises the crowd.
+
+The email confirmation has its own tests, which send no real email. `npm run dev:mail` starts a second local server on port 8788 that hands its emails to port 8799, and `npm run test:mail` stands in for the sending service on that port and reads them. To try the pages against a local server, open `canvas.html?server=http://127.0.0.1:8787`.
