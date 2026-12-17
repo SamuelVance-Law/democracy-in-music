@@ -1668,8 +1668,8 @@
         // radius, and each doubling of the touches on a spot adds SIZE_GROW, up to SIZE_MOST.
         // A point below the top of its peak carries less, SIZE_FALL per halving: that keeps a
         // blot round, and lets touches that land side by side widen it. Nothing shrinks as
-        // the canvas fills. Measured radius, in cells: one touch 1.6, two 2.0, four 2.3, eight 2.7.
-        var SIZE_ONE = 1.42, SIZE_GROW = 0.36, SIZE_FALL = 1.6, SIZE_MOST = 4;
+        // the canvas fills. Measured radius, in cells: one touch 2.0, two 2.4, four 2.7, eight 3.1.
+        var SIZE_ONE = 1.82, SIZE_GROW = 0.36, SIZE_FALL = 1.6, SIZE_MOST = 4;
         var JOIN = 0.55;                             // creases narrower than this fill in
         var FIRM_FROM = 0.08, FIRM_AT = 0.55;        // local peak (0..1) from sprayed to solid
         var SOFT_FIRM = 0.20, SOFT_FAINT = 0.16;     // half-width of the edge
@@ -1943,7 +1943,7 @@
             ctx.save();
             ctx.strokeStyle = '#7FE0F5'; ctx.lineWidth = 2;
             ctx.shadowColor = 'rgba(80,200,230,0.9)'; ctx.shadowBlur = 8;
-            ctx.beginPath(); ctx.arc((you.col + 0.5) * cellW, (you.row + 0.5) * cellH, cellW * 1.0, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc((you.col + 0.5) * cellW, (you.row + 0.5) * cellH, cellW * 1.2, 0, Math.PI * 2); ctx.stroke();
             ctx.restore();
         }
         var spot = trial || ownPending;
@@ -1951,13 +1951,13 @@
             ctx.save();
             ctx.strokeStyle = '#7FE0F5'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
             ctx.shadowColor = 'rgba(80,200,230,0.9)'; ctx.shadowBlur = 8;
-            ctx.beginPath(); ctx.arc((spot.col + 0.5) * cellW, (spot.row + 0.5) * cellH, cellW * 1.0, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc((spot.col + 0.5) * cellW, (spot.row + 0.5) * cellH, cellW * 1.2, 0, Math.PI * 2); ctx.stroke();
             ctx.restore();
         }
         if (kbCursor && you && !you.touched) {
             ctx.save();
             ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
-            ctx.beginPath(); ctx.arc((kbCursor.col + 0.5) * cellW, (kbCursor.row + 0.5) * cellH, cellW * 1.0, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc((kbCursor.col + 0.5) * cellW, (kbCursor.row + 0.5) * cellH, cellW * 1.2, 0, Math.PI * 2); ctx.stroke();
             ctx.restore();
         }
 

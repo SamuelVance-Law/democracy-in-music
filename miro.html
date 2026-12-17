@@ -1431,8 +1431,8 @@
         // radius, and each doubling of the touches on a spot adds SIZE_GROW, up to SIZE_MOST.
         // A point below the top of its peak carries less, SIZE_FALL per halving: that keeps a
         // blot round, and lets touches that land side by side widen it. Nothing shrinks as
-        // the canvas fills. Measured radius, in cells: one touch 1.6, two 2.0, four 2.3, eight 2.7.
-        var SIZE_ONE = 1.42, SIZE_GROW = 0.36, SIZE_FALL = 1.6, SIZE_MOST = 4;
+        // the canvas fills. Measured radius, in cells: one touch 2.0, two 2.4, four 2.7, eight 3.1.
+        var SIZE_ONE = 1.82, SIZE_GROW = 0.36, SIZE_FALL = 1.6, SIZE_MOST = 4;
         var JOIN = 0.55;                             // creases narrower than this fill in
         var FIRM_FROM = 0.08, FIRM_AT = 0.55;        // local peak (0..1) from sprayed to solid
         var SOFT_FIRM = 0.20, SOFT_FAINT = 0.16;     // half-width of the edge
