@@ -46,7 +46,7 @@ const proof = async () => Array.from(new Uint8Array(await crypto.subtle.digest('
 // Join, and wait for word of what became of the confirmation email (none is sent to someone already known).
 async function joined(name, email, id = cid(), expectMail = true) {
   const c = await open(id);
-  c.send({ t: 'join', cid: id, name, email, proof: await proof() });
+  c.send({ t: 'join', cid: id, name, email, proof: await proof(), terms: 1 });
   c.you = (await c.next('joined')).you;
   if (expectMail && !c.you.verified) c.mail = await c.next('mail');
   return c;
@@ -63,7 +63,7 @@ await t('joining sends one email with a link, and nothing a stranger typed', asy
   eq(ada.you.verified, false); eq(ada.you.emailHint, 'a\u2022\u2022\u2022@example.org'); eq(ada.mail.ok, true);
   const m = mailsTo('ada@example.org'); eq(m.length, 1);
   eq(m[0].auth, 'Bearer not-a-real-key'); eq(m[0].from, 'Democracy in Music <canvas@democracyinmusic.com>'); eq(m[0].reply_to, 'samuelvancelaw@gmail.com');
-  eq(m[0].subject, 'Confirm your email for the Standing Canvas');
+  eq(m[0].subject, 'Confirm your email for Standing Canvas No. ' + (await get('/state')).sitting); eq(m[0].text.startsWith('You joined Standing Canvas No. '), true, 'the email names the work');
   adaToken = tokenIn(m[0]); eq(!!adaToken, true, 'a link in the text');
   eq(m[0].text.includes('http://localhost:8000/canvas?confirm=' + adaToken), true, 'text link'); eq(m[0].html.includes('/canvas?confirm=' + adaToken), true, 'html link');
   eq(/Lovelace|spam\.example/.test(m[0].text + m[0].html), false, 'the name must not be in the email');
@@ -107,7 +107,7 @@ await t('resend does nothing for someone already confirmed', async () => { bob.s
 await t('correcting the email before confirming sends a link to the new address, and the old link dies', async () => {
   const c = await joined('Typo', 'carol@exmaple.org'); const old = tokenIn(mailsTo('carol@exmaple.org')[0]);
   await sleep(1700);
-  c.send({ t: 'join', cid: c.id, name: 'Typo', email: 'carol@example.org', proof: await proof() }); await c.next('joined'); eq((await c.next('mail')).ok, true);
+  c.send({ t: 'join', cid: c.id, name: 'Typo', email: 'carol@example.org', proof: await proof(), terms: 1 }); await c.next('joined'); eq((await c.next('mail')).ok, true);
   eq(mailsTo('carol@example.org').length, 1); eq((await confirm(old)).ok, false);
   eq((await confirm(tokenIn(mailsTo('carol@example.org')[0]))).ok, true); eq((await c.next('verified')).you.emailHint, 'c\u2022\u2022\u2022@example.org'); c.close(); });
 

@@ -34,9 +34,24 @@ A sitting lasts until you close it. There is no timer.
 - Names are tidied on the way in: single spaces, no control characters, sixty characters at most.
 - The grid is 64 by 24, the same as the single-player Miro.
 
+## The name of the work, and the terms
+
+Each sitting makes one work. The works are numbered in order: Standing Canvas No. 1, No. 2, and so on. The number is the sitting's number, and a title given on the keeper page is added to it, not put in its place.
+
+The join card shows the terms a person agrees to by joining. They come from the server (`TERMS` in `src/worker.js`), so the page, the manifest and the record always carry the same text:
+
+> By joining, you become one of the co-authors of Standing Canvas No. 1. Anyone may share and reuse the finished work non-commercially, with credit to "the co-authors of Standing Canvas No. 1". Commercial use needs the agreement of the keeper, Samuel Vance-Law or a successor he names, given on behalf of all co-authors. Any money it brings is divided equally among the co-authors of that work.
+
+- The version of the terms a person was shown is kept with their name. It is in the manifest, in the keeper's contact list, and on their receipt.
+- A page loaded before there were terms cannot join: it is told to reload, so nobody joins without having seen them.
+- To change the terms, change the text and raise `TERMS_VERSION` together. People who joined under an earlier version keep that version on their line.
+- Anyone who joined before there were terms has no version on their line. The contact list says so, and they would need to agree some other way.
+
+These terms were not written by a lawyer. Have one read them before anything rests on them.
+
 ## What is stored
 
-For each person: the name they typed, their email and whether it has been confirmed, the time they joined, the cell they touched and when, their browser's random id, and the fingerprint of their claim code. Nothing else. Removing a name deletes all of it.
+For each person: the name they typed, their email and whether it has been confirmed, the time they joined, the cell they touched and when, their browser's random id, the fingerprint of their claim code, and the version of the terms they were shown. Nothing else. Removing a name deletes all of it.
 
 Names and touches are public. The email is private. It is asked for so that a co-author can be reached about the work, and it is only ever sent to the keeper routes, which need the key. It is not in the registry, the manifest, the credits or anything other visitors are sent.
 

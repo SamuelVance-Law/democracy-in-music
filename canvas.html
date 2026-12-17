@@ -1219,7 +1219,7 @@
             <div class="ctrl"><span class="k">Ring</span><span>The cyan ring on the canvas marks your own touch. It is dashed while you are still trying spots, and solid once locked in.</span></div>
 
             <h3>What this demonstrates</h3>
-            <p>The single-player <a href="miro.html">Miro</a> lets you scribble alone. Here the rule is one person, one touch, and the crowd is real. The canvas stays open for a sitting. When a sitting closes it is kept, with its date and the names of everyone who touched it, and a new one opens. Each sitting is a piece of music with as many authors as it has touches.</p>
+            <p>The single-player <a href="miro.html">Miro</a> lets you scribble alone. Here the rule is one person, one touch, and the crowd is real. The canvas stays open for a sitting. When a sitting closes it is kept, with its date and the names of everyone who touched it, and a new one opens. Each sitting is one work with as many authors as it has touches, and the works are numbered in order: Standing Canvas No. 1, No. 2, and so on. The terms you agree to by joining are on the join card, and are kept with each finished work.</p>
             <p>One touch per person is kept by your browser and is an honor system with a few guards on it.</p>
         </div>
     </div>
@@ -1244,7 +1244,7 @@
             <button id="startBtn">join as co-author</button>
             <button id="lookBtn" class="look-btn">just look</button>
         </div>
-        <p class="join-small" id="joinSmall">By joining, you agree that your touch contributes to a collectively authored work. Your name and the place you touched are stored and shown publicly on this page. Your email is stored privately, is never shown, and is used only to contact you about this work.<span id="joinConfirmNote" hidden> We will send it one message with a link, through the mail service Resend. Following the link confirms the address, and your touch can then be locked in.</span></p>
+        <p class="join-small" id="joinSmall"><span id="joinTerms">By joining, you agree that your touch contributes to a collectively authored work.</span> Your name and the place you touched are stored and shown publicly on this page. Your email is stored privately, is never shown, and is used only to contact you about this work.<span id="joinConfirmNote" hidden> We will send it one message with a link, through the mail service Resend. Following the link confirms the address, and your touch can then be locked in.</span></p>
     </div>
 </div>
 
@@ -1937,7 +1937,11 @@
     var viewOnly = false;      // true when looking at a closed sitting
     var locking = false;       // LOCK IT IN pressed, waiting for the canvas to answer
     var confirmOn = false;     // the canvas wants the email confirmed before a touch is locked in
+    var workName = 'Standing Canvas';   // this sitting's work: "Standing Canvas No. 1"
+    var termsV = null, termsText = '';  // the terms on the join card, as the canvas sent them
     function unconfirmed() { return !!(confirmOn && you && !you.touched && !you.verified); }
+    // Someone who joined before there were terms, and has not locked a touch in, is shown them first.
+    function needsTerms() { return !!(termsV && you && !you.touched && !you.terms); }
     var lockTimer = null;
     function tryTouch(col, row) {
         if (viewOnly) { say('CLOSED', 'this sitting is finished'); return; }
@@ -2728,11 +2732,13 @@
         if (s.sitting !== sittingNo) trial = null;   // a new sitting: an old spot belongs to no canvas
         if (!viewOnly) serverV = s.v || 0;
         if (s.sitting !== sittingNo) { sittingNo = s.sitting; names = []; oldestSeen = null; if (!viewOnly) loadNames(false); }
-        var bits = ['sitting ' + s.sitting];
+        workName = s.work || ('Standing Canvas No. ' + s.sitting);
+        if (s.terms && s.terms.text && !viewOnly) { termsV = s.terms.v; termsText = s.terms.text; document.getElementById('joinTerms').textContent = termsText; }
+        var bits = ['no. ' + s.sitting];
         if (s.title) bits.unshift(s.title);
         if (s.closedAt) bits.push(fmtDate(s.openedAt) + ' to ' + fmtDate(s.closedAt)); else if (s.openedAt) bits.push('open since ' + fmtDate(s.openedAt));
         sittingInfo.textContent = bits.join(' · ');
-        joinSub.textContent = 'the standing canvas · sitting ' + s.sitting;
+        joinSub.textContent = workName;
         if ('you' in s) you = s.you;
         showConfirmNotice();
         if (!you || you.touched) { trial = null; endLocking(); }
@@ -2770,10 +2776,10 @@
             pastBox.textContent = '';
             if (viewOnly) { var back = document.createElement('a'); back.href = 'canvas.html'; back.textContent = 'back to the open canvas'; pastBox.appendChild(back); pastBox.hidden = false; return; }
             if (!d.sittings.length) return;
-            var lab = document.createElement('div'); lab.className = 'list-label'; lab.textContent = 'past sittings'; pastBox.appendChild(lab);
+            var lab = document.createElement('div'); lab.className = 'list-label'; lab.textContent = 'finished canvases'; pastBox.appendChild(lab);
             d.sittings.slice(0, 12).forEach(function(s) {
                 var a = document.createElement('a'); a.href = 'canvas.html?sitting=' + s.no;
-                a.textContent = s.no + (s.title ? ' · ' + s.title : '') + ' (' + s.authors + ')'; pastBox.appendChild(a);
+                a.textContent = 'No. ' + s.no + (s.title ? ' · ' + s.title : '') + ' (' + s.authors + ')'; pastBox.appendChild(a);
             });
             pastBox.hidden = false;
         }).catch(function() {});
@@ -2814,8 +2820,9 @@
             kbCursor = null; compose(); afterEdit(); refreshStanding();
             openReceipt();
         }
-        else if (m.t === 'title') { var parts = sittingInfo.textContent.split(' · '); var at = -1; parts.forEach(function(x, i) { if (x.toLowerCase().indexOf('sitting ') === 0) at = i; }); if (at >= 0) parts = parts.slice(at); if (m.title) parts.unshift(m.title); sittingInfo.textContent = parts.join(' · '); }
+        else if (m.t === 'title') { var parts = sittingInfo.textContent.split(' · '); var at = -1; parts.forEach(function(x, i) { if (x.toLowerCase().indexOf('no. ') === 0) at = i; }); if (at >= 0) parts = parts.slice(at); if (m.title) parts.unshift(m.title); sittingInfo.textContent = parts.join(' · '); }
         else if (m.t === 'locked') { locked = !!m.locked; refreshStanding(); }
+        else if (m.t === 'agreed') { if (m.you) you = m.you; refreshJoinCard(); refreshStanding(); }
         else if (m.t === 'verified') {     // the link in the email was followed, here or on another device
             if (m.you) you = m.you; else if (you) you.verified = true;
             tryNote = 'email confirmed'; refreshStanding(); refreshJoinCard(); showConfirmNotice();
@@ -2852,13 +2859,15 @@
     function refreshJoinCard() {
         if (viewOnly) return;
         if (you) {
-            joinForm.hidden = true; joinSmall.hidden = true; lookBtn.hidden = true;
+            joinForm.hidden = true; joinSmall.hidden = !needsTerms(); lookBtn.hidden = true;
             joinStatement.textContent = you.touched
                 ? 'Welcome back, ' + you.name + '. Your touch is on the canvas, ringed in cyan.'
+                : needsTerms()
+                ? 'Welcome back, ' + you.name + '. Since you joined, the terms for co-authors have been written down. They are below: please read them before you lock in your touch.'
                 : unconfirmed()
                 ? 'Welcome back, ' + you.name + '. Your email' + (you.emailHint ? ' (' + you.emailHint + ')' : '') + ' still needs confirming: follow the link we sent, or press RESEND on the canvas. You can try spots in the meantime.'
                 : 'Welcome back, ' + you.name + '. You have joined but not yet locked in a touch. Try as many spots as you like, then lock one in.';
-            startBtn.textContent = 'open the canvas';
+            startBtn.textContent = needsTerms() ? 'agree and open the canvas' : 'open the canvas';
         } else {
             joinForm.hidden = false; joinSmall.hidden = false; lookBtn.hidden = false;
             startBtn.textContent = 'join as co-author';
@@ -2885,6 +2894,7 @@
         });
     }
     function submitJoin() {
+        if (you && needsTerms()) send({ t: 'agree', terms: termsV });   // shown the terms on this card, and pressed the button under them
         if (you || viewOnly) { enter(); return; }
         var name = nameInput.value.replace(/\s+/g, ' ').trim();
         var email = emailInput.value.trim();
@@ -2900,7 +2910,7 @@
         var code = codeFor(sittingNo) || newCode();
         keepCode(sittingNo, code); pendingCode = code;
         fingerprint(code).then(function(proof) {
-            if (!send({ t: 'join', cid: cid, name: name, email: email, proof: proof })) { waitingToJoin = false; joinError.textContent = 'Not connected. Try again in a moment.'; return; }
+            if (!send({ t: 'join', cid: cid, name: name, email: email, proof: proof, terms: termsV })) { waitingToJoin = false; joinError.textContent = 'Not connected. Try again in a moment.'; return; }
             setTimeout(function() { if (waitingToJoin) { waitingToJoin = false; joinError.textContent = 'No answer from the canvas. Try again.'; } }, 6000);
         }).catch(function() { waitingToJoin = false; joinError.textContent = 'This browser cannot make a claim code. Please try another browser.'; });
     }
@@ -2920,7 +2930,7 @@
         if (!code || !you || !you.touched || viewOnly) return;
         claimCode.textContent = prettyCode(code);
         receiptFacts.textContent = '';
-        [['name', you.name], ['sitting', String(sittingNo)], ['touch', 'column ' + you.col + ', row ' + you.row], ['placed', placedAt()]].forEach(function(f) {
+        [['name', you.name], ['work', workName], ['touch', 'column ' + you.col + ', row ' + you.row], ['placed', placedAt()]].forEach(function(f) {
             if (!f[1]) return;
             var line = document.createElement('div'), b = document.createElement('b');
             b.textContent = f[1]; line.appendChild(document.createTextNode(f[0] + ' · ')); line.appendChild(b); receiptFacts.appendChild(line);
@@ -2930,17 +2940,26 @@
         setTimeout(function() { try { document.getElementById('copyCodeBtn').focus({ preventScroll: true }); } catch (_) {} }, 50);
     }
     function closeReceipt() { receiptOverlay.hidden = true; }
+    function wrapText(text, width) {
+        var out = [], line = '';
+        text.split(' ').forEach(function(w) { if (line && (line + ' ' + w).length > width) { out.push(line); line = w; } else line = line ? line + ' ' + w : w; });
+        if (line) out.push(line);
+        return out;
+    }
     function receiptText() {
-        return ['THE STANDING CANVAS', 'Democracy in Music · democracyinmusic.com/canvas.html', '', 'Co-author receipt', '',
+        var lines = [workName.toUpperCase(), 'Democracy in Music · democracyinmusic.com/canvas.html', '', 'Co-author receipt', '',
             'Name:        ' + you.name,
-            'Sitting:     ' + sittingNo,
+            'Work:        ' + workName,
             'Touch:       column ' + you.col + ', row ' + you.row,
             'Placed:      ' + placedAt(),
             'Claim code:  ' + prettyCode(codeFor(sittingNo)), '',
             'This code is your proof that the touch above is yours. Keep it safe and',
             'keep it to yourself. The canvas holds only a scrambled copy of it (a',
             'SHA-256 fingerprint), which stands beside your name in the public record',
-            'of the sitting. Whoever can produce the code is taken to be this co-author.', ''].join('\r\n');
+            'of the work. Whoever can produce the code is taken to be this co-author.', ''];
+        // the terms this person was shown when they joined, if there were terms by then
+        if (you.terms && termsText && you.terms === termsV) lines = lines.concat(['The terms you agreed to when you joined (version ' + you.terms + '):', ''], wrapText(termsText, 72), ['']);
+        return lines.join('\r\n');
     }
     document.getElementById('copyCodeBtn').addEventListener('click', function() {
         var text = claimCode.textContent;
@@ -2955,7 +2974,7 @@
         try {
             var a = document.createElement('a');
             a.href = URL.createObjectURL(new Blob([receiptText()], { type: 'text/plain;charset=utf-8' }));
-            a.download = 'standing-canvas-receipt-sitting-' + sittingNo + '.txt';
+            a.download = 'standing-canvas-no-' + sittingNo + '-receipt.txt';
             document.body.appendChild(a); a.click(); a.remove();
             setTimeout(function() { URL.revokeObjectURL(a.href); }, 4000);
             receiptNote.textContent = 'Receipt saved.';
@@ -2978,10 +2997,10 @@
         fetch(SERVER + '/sitting/' + viewSitting).then(function(r) { return r.json(); }).then(function(s) {
             if (s.error) { joinStatement.textContent = 'There is no sitting with that number.'; return; }
             applyState(s);
-            joinStatement.textContent = (s.title ? s.title + '. ' : '') + 'Sitting ' + s.sitting + ', ' + fmtDate(s.openedAt) + ' to ' + fmtDate(s.closedAt) + '. Made by ' + s.authors + (s.authors === 1 ? ' person.' : ' people.') + ' It is finished: you can look and listen, but nothing more can be added.';
+            joinStatement.textContent = (s.title ? s.title + '. ' : '') + (s.work || 'Standing Canvas No. ' + s.sitting) + ', ' + fmtDate(s.openedAt) + ' to ' + fmtDate(s.closedAt) + '. Made by ' + s.authors + (s.authors === 1 ? ' person.' : ' people.') + ' It is finished: you can look and listen, but nothing more can be added.';
             names = s.names.map(function(n, i) { return { id: 'a' + i, name: n, joinedAt: String(i), touched: 1 }; }).reverse();
             regCount.textContent = String(s.names.length);
-            renderNames(); say('CLOSED', 'sitting ' + s.sitting + ' · finished');
+            renderNames(); say('CLOSED', 'no. ' + s.sitting + ' · finished');
         }).catch(function() { joinStatement.textContent = 'Could not reach the canvas.'; });
     }
     refreshStanding();
