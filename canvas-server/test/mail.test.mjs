@@ -12,7 +12,7 @@ let pass = 0, fail = 0;
 async function t(name, fn) { try { await fn(); pass++; console.log('  ok   ' + name); } catch (e) { fail++; console.log('  FAIL ' + name + ' :: ' + e.message); } }
 const eq = (a, b, m) => { if (a !== b) throw new Error((m || 'expected') + ' ' + JSON.stringify(b) + ', got ' + JSON.stringify(a)); };
 const admin = (action, body) => fetch(BASE + '/admin/' + action, { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json());
-const keeper = p => fetch(BASE + '/admin/' + p, { headers: { Authorization: 'Bearer ' + KEY } }).then(r => r.json());
+const steward = p => fetch(BASE + '/admin/' + p, { headers: { Authorization: 'Bearer ' + KEY } }).then(r => r.json());
 const get = p => fetch(BASE + p).then(r => r.json());
 const confirm = token => fetch(BASE + '/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) }).then(async r => ({ status: r.status, ...(await r.json()) }));
 
@@ -46,7 +46,7 @@ const proof = async () => Array.from(new Uint8Array(await crypto.subtle.digest('
 // Join, and wait for word of what became of the confirmation email (none is sent to someone already known).
 async function joined(name, email, id = cid(), expectMail = true) {
   const c = await open(id);
-  c.send({ t: 'join', cid: id, name, email, proof: await proof(), terms: 1 });
+  c.send({ t: 'join', cid: id, name, email, proof: await proof(), terms: 2 });
   c.you = (await c.next('joined')).you;
   if (expectMail && !c.you.verified) c.mail = await c.next('mail');
   return c;
@@ -107,7 +107,7 @@ await t('resend does nothing for someone already confirmed', async () => { bob.s
 await t('correcting the email before confirming sends a link to the new address, and the old link dies', async () => {
   const c = await joined('Typo', 'carol@exmaple.org'); const old = tokenIn(mailsTo('carol@exmaple.org')[0]);
   await sleep(1700);
-  c.send({ t: 'join', cid: c.id, name: 'Typo', email: 'carol@example.org', proof: await proof(), terms: 1 }); await c.next('joined'); eq((await c.next('mail')).ok, true);
+  c.send({ t: 'join', cid: c.id, name: 'Typo', email: 'carol@example.org', proof: await proof(), terms: 2 }); await c.next('joined'); eq((await c.next('mail')).ok, true);
   eq(mailsTo('carol@example.org').length, 1); eq((await confirm(old)).ok, false);
   eq((await confirm(tokenIn(mailsTo('carol@example.org')[0]))).ok, true); eq((await c.next('verified')).you.emailHint, 'c\u2022\u2022\u2022@example.org'); c.close(); });
 
@@ -120,13 +120,13 @@ let dee;
 await t('an email the service refuses leaves the person joined, unconfirmed and told so', async () => {
   dee = await joined('Dee', 'please-refuse@example.org'); eq(dee.mail.ok, false); eq(dee.mail.code, 'send'); eq(dee.you.verified, false);
   dee.send({ t: 'touch', col: 3, row: 3 }); eq((await dee.next('error')).code, 'unconfirmed'); });
-await t('the keeper sees who has confirmed, and can confirm someone by hand', async () => {
-  const before = (await keeper('contacts')).contacts; const row = before.find(c => c.name === 'Dee'); eq(row.confirmed, 0); eq(before.find(c => c.name === 'Bob').confirmed, 1);
+await t('the steward sees who has confirmed, and can confirm someone by hand', async () => {
+  const before = (await steward('contacts')).contacts; const row = before.find(c => c.name === 'Dee'); eq(row.confirmed, 0); eq(before.find(c => c.name === 'Bob').confirmed, 1);
   eq((await admin('confirm', { id: row.id })).ok, true); eq((await dee.next('verified')).you.verified, true);
   dee.send({ t: 'touch', col: 3, row: 3 }); eq((await dee.next('placed')).col, 3);
-  eq((await keeper('contacts')).contacts.find(c => c.name === 'Dee').confirmed, 1);
-  const check = await keeper('check'); eq(check.mail.dailyLimit, 24); eq(check.mail.sentToday >= 9, true, 'emails counted'); dee.close(); });
-await t('the keeper routes for confirming need the key', async () => { const r = await fetch(BASE + '/admin/confirm', { method: 'POST', headers: { Authorization: 'Bearer nope', 'Content-Type': 'application/json' }, body: '{"id":"x"}' }); eq(r.status, 401); });
+  eq((await steward('contacts')).contacts.find(c => c.name === 'Dee').confirmed, 1);
+  const check = await steward('check'); eq(check.mail.dailyLimit, 24); eq(check.mail.sentToday >= 9, true, 'emails counted'); dee.close(); });
+await t('the steward routes for confirming need the key', async () => { const r = await fetch(BASE + '/admin/confirm', { method: 'POST', headers: { Authorization: 'Bearer nope', 'Content-Type': 'application/json' }, body: '{"id":"x"}' }); eq(r.status, 401); });
 
 await t('no email address is in anything public, and the hint goes only to its owner', async () => {
   const pub = JSON.stringify([await get('/state'), await get('/registry'), await get('/export/manifest'), await get('/sittings')]);

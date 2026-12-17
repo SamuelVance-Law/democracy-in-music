@@ -2,10 +2,10 @@
 //
 // One Durable Object ("Canvas") holds a single shared canvas. Anyone may join
 // with a name and an email and place one touch. The canvas stays open for as
-// long as its keeper likes; closing it archives the sitting (terrain, title,
+// long as its steward likes; closing it archives the sitting (terrain, title,
 // co-authors) and opens a fresh one.
 //
-// The name is public. The email is private: it is only ever sent to the keeper.
+// The name is public. The email is private: it is only ever sent to the steward.
 // Each co-author also holds a claim code that their browser made up. The server
 // is given only its SHA-256 fingerprint, so it can check a code but not show one.
 //
@@ -16,9 +16,9 @@
 //
 // Public:   GET /state  /registry  /sittings  /sitting/N  /export/manifest
 //           /export/credits  /healthz   POST /confirm   WebSocket: /ws
-// Keeper:   POST /admin/{title,lock,remove,close,verify,confirm}   GET /admin/{check,contacts}
+// Steward:  POST /admin/{title,lock,remove,close,verify,confirm}   GET /admin/{check,people,contacts}
 //           (header "Authorization: Bearer <ADMIN_KEY>"; set ADMIN_KEY as a
-//           secret on the Worker. Without it the keeper routes are closed.)
+//           secret on the Worker. Without it the steward routes are closed.)
 
 import { DurableObject } from 'cloudflare:workers';
 
@@ -30,8 +30,26 @@ const JOIN_VERSION = 3;                // 2: joining needs an email and a claim-
 // to by joining; the version they saw is kept with their name. Change the text only
 // together with TERMS_VERSION, so that the record of who agreed to what stays true.
 const WORK = n => 'Standing Canvas No. ' + n;
-const TERMS_VERSION = 1;
-const TERMS = n => `By joining, you become one of the co-authors of ${WORK(n)}. Anyone may share and reuse the finished work non-commercially, with credit to "the co-authors of ${WORK(n)}". Commercial use needs the agreement of the keeper, Samuel Vance-Law or a successor he names, given on behalf of all co-authors. Any money it brings is divided equally among the co-authors of that work.`;
+const TERMS_VERSION = 2;               // 2: says what "money" means and how it is shared
+// Every version anyone could have agreed to stays here, word for word. "text" is what the
+// join card shows; "note" is its footnote; "more" is the part the manual carries in full.
+// (Version 1 calls the steward "the keeper". It was live, so it stays as it was written.)
+const TERMS_BY_VERSION = {
+  1: n => ({ text: `By joining, you become one of the co-authors of ${WORK(n)}. Anyone may share and reuse the finished work non-commercially, with credit to "the co-authors of ${WORK(n)}". Commercial use needs the agreement of the keeper, Samuel Vance-Law or a successor he names, given on behalf of all co-authors. Any money it brings is divided equally among the co-authors of that work.` }),
+  2: n => ({
+    text: `By joining, you agree to these terms. Once you lock in a touch, you are one of the co-authors of ${WORK(n)}. Anyone may share and reuse the finished work non-commercially, with credit to "the co-authors of ${WORK(n)}". Commercial use needs the agreement of the steward, Samuel Vance-Law or a successor he names, given on behalf of all co-authors. Any money* it brings is divided equally among the co-authors of that work.`,
+    note: 'What counts as money, and how it is shared, is set out in the manual under "The terms". It is part of what you agree to.',
+    more: [
+      `Money means what is actually received for commercial use of ${WORK(n)}, after the direct costs of collecting it and paying it out: payment and transfer fees, and any tax the steward must pay on receiving it.`,
+      'The steward takes no fee. A steward who is also a co-author gets one share, the same as everyone else.',
+      'What is left is divided equally among the co-authors: the people who locked in a touch on that work. Each co-author is responsible for any tax on their own share.',
+      'A share is paid once it is worth more than it costs to send. Until then the steward holds it for that co-author.',
+      'The steward writes to each co-author at the email they joined with. A share not claimed within two years of that message is divided among the other co-authors.'
+    ]
+  })
+};
+const termsOf = (v, n) => { const f = TERMS_BY_VERSION[v]; if (!f) return null; const t = f(n); return { v, text: t.text, note: t.note || '', more: t.more || [] }; };
+const TERMS = n => termsOf(TERMS_VERSION, n);
 const MAIL_API = 'https://api.resend.com/emails';
 const MAIL_FROM = 'Democracy in Music <canvas@democracyinmusic.com>';
 const SITE_URL = 'https://democracyinmusic.com';
@@ -156,6 +174,8 @@ export class Canvas extends DurableObject {
     if (m.grid) this.grid.set(new Float32Array(m.grid instanceof ArrayBuffer ? m.grid : new Uint8Array(m.grid).buffer));
     this.max = 0; for (let i = 0; i < this.grid.length; i++) if (this.grid[i] > this.max) this.max = this.grid[i];
     if (!m.sitting) { this.put('sitting', 1); this.put('opened_at', this.openedAt); }
+    // A co-author is someone with a touch locked in. Counted from the record, so a count kept by earlier code cannot linger.
+    this.authors = this.sql.exec(`SELECT COUNT(*) AS n FROM contributors WHERE sitting = ? AND col IS NOT NULL`, this.sitting).one().n;
   }
 
   put(k, v) { this.sql.exec(`INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, k, v); }
@@ -187,15 +207,16 @@ export class Canvas extends DurableObject {
       touches: this.touches, authors: this.authors,
       sitting: this.sitting, title: this.title, openedAt: this.openedAt, locked: this.locked,
       v: JOIN_VERSION, confirm: this.mailOn(),
-      work: WORK(this.sitting), terms: { v: TERMS_VERSION, text: TERMS(this.sitting) }
+      work: WORK(this.sitting), terms: TERMS(this.sitting)
     };
   }
   mailOn() { return !!this.env.RESEND_API_KEY; }
   who(cid) {
     if (!cid) return null;
-    const r = this.sql.exec(`SELECT name, col, row, touched_at AS at, email, verified, terms FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, cid).toArray()[0];
+    const r = this.sql.exec(`SELECT pid, name, col, row, touched_at AS at, email, verified, terms FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, cid).toArray()[0];
     if (!r) return null;
-    const you = { name: r.name, touched: r.col !== null, col: r.col, row: r.row, at: r.at, terms: r.terms || null };
+    const you = { id: r.pid, name: r.name, touched: r.col !== null, col: r.col, row: r.row, at: r.at, terms: r.terms || null };
+    if (r.terms && r.terms !== TERMS_VERSION) you.agreed = termsOf(r.terms, this.sitting);   // an earlier version: its own words, for their receipt
     if (this.mailOn()) { you.verified = r.verified === 1 || r.col !== null; you.emailHint = emailHint(r.email); }
     return you;
   }
@@ -298,10 +319,10 @@ export class Canvas extends DurableObject {
 
   registry(url) {
     const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '200', 10) || 200));
-    const before = url.searchParams.get('before');   // joined_at cursor, newest first
+    const before = url.searchParams.get('before');   // touched_at cursor, newest first. Only people with a touch locked in are listed.
     const rows = before
-      ? this.sql.exec(`SELECT pid AS id, name, joined_at AS joinedAt, col IS NOT NULL AS touched FROM contributors WHERE sitting = ? AND joined_at < ? ORDER BY joined_at DESC LIMIT ?`, this.sitting, before, limit).toArray()
-      : this.sql.exec(`SELECT pid AS id, name, joined_at AS joinedAt, col IS NOT NULL AS touched FROM contributors WHERE sitting = ? ORDER BY joined_at DESC LIMIT ?`, this.sitting, limit).toArray();
+      ? this.sql.exec(`SELECT pid AS id, name, touched_at AS at, 1 AS touched FROM contributors WHERE sitting = ? AND col IS NOT NULL AND touched_at < ? ORDER BY touched_at DESC LIMIT ?`, this.sitting, before, limit).toArray()
+      : this.sql.exec(`SELECT pid AS id, name, touched_at AS at, 1 AS touched FROM contributors WHERE sitting = ? AND col IS NOT NULL ORDER BY touched_at DESC LIMIT ?`, this.sitting, limit).toArray();
     return json({ sitting: this.sitting, authors: this.authors, names: rows, more: rows.length === limit }, 200, { 'Cache-Control': 'no-store' });
   }
   archived(no) {
@@ -327,12 +348,15 @@ export class Canvas extends DurableObject {
   manifest(url) {
     const s = this.sittingRecord(url);
     if (!s) return json({ error: 'not found' }, 404);
-    const list = this.sql.exec(`SELECT name, joined_at AS joinedAt, col, row, touched_at AS touchedAt, proof, terms FROM contributors WHERE sitting = ? ORDER BY joined_at`, s.no).toArray();
+    const list = this.sql.exec(`SELECT name, joined_at AS joinedAt, col, row, touched_at AS touchedAt, proof, terms FROM contributors WHERE sitting = ? AND col IS NOT NULL ORDER BY touched_at`, s.no).toArray();   // co-authors only: the people with a touch locked in
+    // Every version of the terms that someone on this work agreed to, and the current one while the work is open.
+    const versions = [...new Set(list.map(c => c.terms).filter(Boolean).concat(s.closedAt ? [] : [TERMS_VERSION]))].sort((x, y) => x - y)
+      .map(v => termsOf(v, s.no)).filter(Boolean).map(t => ({ version: t.v, text: t.text, footnote: t.note, more: t.more }));
     return json({
       session: { sitting: s.no, work: WORK(s.no), title: s.title || WORK(s.no), openedAt: s.openedAt, closedAt: s.closedAt, exportedAt: new Date().toISOString(), totalContributors: list.length, totalTouches: s.touches },
       contributors: list,
-      statement: `${WORK(s.no)} was collectively created by ${list.length} participants. Each contributor listed placed one touch on a shared canvas. All contributors are co-authors of this work.`,
-      terms: { version: TERMS_VERSION, text: TERMS(s.no), note: 'Each co-author\'s line carries the version of the terms they were shown when they joined, or null if they joined before there were terms.' },
+      statement: `${WORK(s.no)} was made by ${list.length} ${list.length === 1 ? 'person' : 'people'}. Each one listed locked in one touch on a shared canvas, and together they are the co-authors of this work. Anyone who joined without locking in a touch is not listed.`,
+      terms: { versions, note: 'Each co-author\'s line carries the version of the terms they agreed to, or null if they joined before there were terms. "more" is the part of a version that the manual carries in full.' },
       proof: 'Each "proof" is the SHA-256 of the text "dim-canvas:" followed by that co-author\'s claim code, in capitals with the dashes taken out. Only the co-author holds the code.',
       grid: { cols: COLS, rows: ROWS, data: Array.from(s.grid) }
     }, 200, { 'Content-Disposition': `attachment; filename="miro-sitting-${s.no}.json"` });
@@ -340,18 +364,26 @@ export class Canvas extends DurableObject {
   credits(url) {
     const s = this.sittingRecord(url);
     if (!s) return json({ error: 'not found' }, 404);
-    const names = this.sql.exec(`SELECT name FROM contributors WHERE sitting = ? ORDER BY joined_at`, s.no).toArray();
-    const lines = [WORK(s.no) + (s.title ? ': ' + s.title : ''), `Opened ${s.openedAt.slice(0, 10)}`, '', `${names.length} Co-Authors:`, '', ...names.map((c, i) => `${i + 1}. ${c.name}`), '', `Total touches: ${s.touches}`];
+    const names = this.sql.exec(`SELECT name FROM contributors WHERE sitting = ? AND col IS NOT NULL ORDER BY touched_at`, s.no).toArray();
+    const lines = [WORK(s.no) + (s.title ? ': ' + s.title : ''), `Opened ${s.openedAt.slice(0, 10)}`, '', `${names.length} Co-Author${names.length === 1 ? '' : 's'}:`, '', ...names.map((c, i) => `${i + 1}. ${c.name}`), '', `Total touches: ${s.touches}`];
     return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="miro-credits-sitting-${s.no}.txt"`, ...CORS } });
   }
 
   async admin(request, action) {
     const auth = request.headers.get('Authorization') || '';
-    if (!this.env.ADMIN_KEY) return json({ error: 'The keeper routes are closed: no ADMIN_KEY is set on the Worker.' }, 403);
+    if (!this.env.ADMIN_KEY) return json({ error: 'The steward routes are closed: no ADMIN_KEY is set on the Worker.' }, 403);
     if (!sameKey(auth.replace(/^Bearer\s+/i, ''), this.env.ADMIN_KEY)) return json({ error: 'wrong key' }, 401);
     if (action === 'check' && request.method === 'GET') {
       const mail = this.mailOn() ? { sentToday: this.sql.exec(`SELECT COUNT(*) AS n FROM mail_log WHERE at > ?`, Date.now() - 86400000).one().n, dailyLimit: parseInt(this.env.MAILS_PER_DAY || '', 10) || MAILS_PER_DAY } : null;
       return json({ ok: true, ...this.publicState(), grid: undefined, mail });
+    }
+    if (action === 'people' && request.method === 'GET') {     // everyone who joined this sitting, co-author or not, without emails
+      const q = new URL(request.url).searchParams;
+      const limit = Math.max(1, Math.min(500, parseInt(q.get('limit') || '200', 10) || 200)), before = q.get('before');   // joined_at cursor, newest first
+      const rows = before
+        ? this.sql.exec(`SELECT pid AS id, name, joined_at AS joinedAt, col IS NOT NULL AS touched FROM contributors WHERE sitting = ? AND joined_at < ? ORDER BY joined_at DESC LIMIT ?`, this.sitting, before, limit).toArray()
+        : this.sql.exec(`SELECT pid AS id, name, joined_at AS joinedAt, col IS NOT NULL AS touched FROM contributors WHERE sitting = ? ORDER BY joined_at DESC LIMIT ?`, this.sitting, limit).toArray();
+      return json({ sitting: this.sitting, names: rows, more: rows.length === limit }, 200, { 'Cache-Control': 'no-store' });
     }
     if (action === 'contacts' && request.method === 'GET') {   // the private side of the registry: who to write to
       const asked = parseInt(new URL(request.url).searchParams.get('sitting') || '', 10);
@@ -377,14 +409,13 @@ export class Canvas extends DurableObject {
     if (action === 'remove') {        // take a name off, and their touch with it
       const r = this.sql.exec(`SELECT cid, col, row FROM contributors WHERE sitting = ? AND pid = ?`, this.sitting, String(body.id || '')).toArray()[0];
       if (!r) return json({ error: 'no such name' }, 404);
-      if (r.col !== null) { this.applyTouch(r.col, r.row, -1); this.touches = Math.max(0, this.touches - 1); }
+      if (r.col !== null) { this.applyTouch(r.col, r.row, -1); this.touches = Math.max(0, this.touches - 1); this.authors = Math.max(0, this.authors - 1); }
       this.sql.exec(`DELETE FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, r.cid);
-      this.authors = Math.max(0, this.authors - 1);
       this.saveGrid();
       this.resync();
       return json({ ok: true, authors: this.authors, touches: this.touches });
     }
-    if (action === 'confirm') {       // the keeper vouches for an email whose link never arrived
+    if (action === 'confirm') {       // the steward vouches for an email whose link never arrived
       const r = this.sql.exec(`SELECT cid FROM contributors WHERE sitting = ? AND pid = ?`, this.sitting, String(body.id || '')).toArray()[0];
       if (!r) return json({ error: 'no such name' }, 404);
       this.sql.exec(`UPDATE contributors SET verified = 1 WHERE sitting = ? AND cid = ?`, this.sitting, r.cid);
@@ -471,17 +502,15 @@ export class Canvas extends DurableObject {
       const pid = randomId(), joinedAt = new Date().toISOString();
       const verified = known();
       this.sql.exec(`INSERT INTO contributors (sitting, cid, pid, name, joined_at, email, proof, ekey, verified, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, this.sitting, a.cid, pid, name, joinedAt, email, proof, ekey, verified, TERMS_VERSION);
-      this.authors += 1; this.put('authors', this.authors);
-      send({ t: 'joined', you: this.who(a.cid) });
-      this.queue({ t: 'author', id: pid, name, joinedAt, authors: this.authors });
+      send({ t: 'joined', you: this.who(a.cid) });   // joined, but not yet a co-author: that comes with a locked-in touch
       if (this.mailOn() && !verified) send({ t: 'mail', ...(await this.sendConfirmation(a.cid)) });
       return;
     }
-    if (m.t === 'agree') {             // someone who joined before there were terms has now been shown them
+    if (m.t === 'agree') {             // someone who joined before these terms has now been shown them
       ws.serializeAttachment(a);
       const me = this.who(a.cid);
       if (!me || m.terms !== TERMS_VERSION) return;
-      if (!me.touched && !me.terms) this.sql.exec(`UPDATE contributors SET terms = ? WHERE sitting = ? AND cid = ?`, TERMS_VERSION, this.sitting, a.cid);
+      if (!me.touched && me.terms !== TERMS_VERSION) this.sql.exec(`UPDATE contributors SET terms = ? WHERE sitting = ? AND cid = ?`, TERMS_VERSION, this.sitting, a.cid);
       return send({ t: 'agreed', you: this.who(a.cid) });
     }
     if (m.t === 'resend') {            // the confirmation email, once more
@@ -497,7 +526,7 @@ export class Canvas extends DurableObject {
       const me = this.who(a.cid);
       if (!me) return send({ t: 'error', code: 'not-joined', msg: 'Join with your name first.' });
       if (me.touched) return send({ t: 'error', code: 'touched', msg: 'You have already placed your touch.' });
-      if (!me.terms) return send({ t: 'error', code: 'terms', msg: 'Reload the page and read the terms before you lock in a touch.' });
+      if (me.terms !== TERMS_VERSION) return send({ t: 'error', code: 'terms', msg: 'Reload the page and read the terms before you lock in a touch.' });
       if (this.mailOn()) {
         if (!me.verified) return send({ t: 'error', code: 'unconfirmed', msg: 'Confirm your email first. We sent you a link.' });
         const mine = this.sql.exec(`SELECT ekey FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, a.cid).one().ekey;
@@ -506,10 +535,11 @@ export class Canvas extends DurableObject {
       const at = new Date().toISOString();
       this.sql.exec(`UPDATE contributors SET col = ?, row = ?, touched_at = ? WHERE sitting = ? AND cid = ?`, m.col, m.row, at, this.sitting, a.cid);
       this.applyTouch(m.col, m.row, +1);
-      this.touches += 1;
+      this.touches += 1; this.authors += 1;
       this.saveGrid();
       send({ t: 'placed', col: m.col, row: m.row, at });
       this.queue({ t: 'touch', col: m.col, row: m.row, name: me.name, touches: this.touches, max: this.max });
+      this.queue({ t: 'author', id: me.id, name: me.name, at, authors: this.authors });   // now a co-author, and on the public list
       return;
     }
     ws.serializeAttachment(a);
