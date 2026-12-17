@@ -1523,19 +1523,248 @@
         canvasWrap.classList.add('has-marks');
     }
 
-    function drawBlob(ctx, cx, cy, r, seed1, seed2) {
-        ctx.beginPath();
-        var pts = 6 + Math.floor(seed1 * 4);
-        for (var i = 0; i <= pts; i++) {
-            var a = (i / pts) * Math.PI * 2;
-            var rv = r * (0.85 + (((seed1 * 7 + i * 13) % 1) * 0.30));
-            var x = cx + Math.cos(a) * rv;
-            var y = cy + Math.sin(a) * rv;
-            if (i === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
+    // ============== INK ==============
+    // The black shapes are painted as ink, not stamped cell by cell.
+    //  1. The vote grid is read as a smooth landscape (interpolated between
+    //     its cells), so outlines come out as curves rather than polygons.
+    //  2. Every point above the water spreads ink around itself, further the
+    //     higher it stands. A lone peak leaves a round blot, and at full water
+    //     the one surviving peak is still a blot.
+    //  3. Blots that nearly touch run together, as wet ink would.
+    //  4. Where agreement is strong the ink is solid with a soft edge. A lone
+    //     touch beside it is a fainter, sprayed mark. Both are in Miró's Bleu II.
+    // Sizes are in cell widths. The picture is kept and only repainted when
+    // the grid, the water or the canvas size changes.
+    function makeInk(COLS, ROWS, seeds) {
+        var Q = 4;                                   // landscape samples per cell
+        var LW = COLS * Q + 1, LH = ROWS * Q + 1;    // sample i sits at i / Q cells
+        var rowsUp = new Float32Array(LW * ROWS);
+        var land = new Float32Array(LW * LH);        // landscape, 0..1 of the peak
+        var own = new Float32Array(LW * LH);         // ink each point holds itself
+        var depth = new Float32Array(LW * LH);       // ink depth: above 0 is inked
+        var bent = new Float32Array(LW * LH);        // the same, with a hand's wobble
+        var from = new Int32Array(LW * LH);
+        var peak = new Float32Array(COLS * ROWS), peak2 = new Float32Array(COLS * ROWS);
+        var firm = new Float32Array(LW * LH);        // 0 = a faint, sprayed mark; 1 = solid ink
+        var wobX = new Float32Array(LW * LH), wobY = new Float32Array(LW * LH), wobbleKey = '';
+        var NONE = -1e4;
+        var REACH = 3.55, REACH_EXP = 0.6, DRY = 0.25;   // spread = REACH * height^EXP - DRY
+        var FLOOR = Math.pow(DRY / REACH, 1 / REACH_EXP); // height at which ink first takes
+        var JOIN = 0.8;                              // creases narrower than this fill in
+        var FIRM_FROM = 0.08, FIRM_AT = 0.55;        // local peak (0..1) from sprayed to solid
+        var SOFT_FIRM = 0.30, SOFT_FAINT = 0.22;     // half-width of the edge
+        var ROUGH_FIRM = 0.18, ROUGH_FAINT = 0.70;   // how far the grain pushes the edge about
+        var layer = document.createElement('canvas');
+        var grain = null, grainKey = '';
+        var key = '';
+
+        function cubic(a, b, c, d, t) {              // Catmull-Rom, passes through b and c
+            return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
         }
-        ctx.closePath();
+        function seed(i) { return seeds[((i % seeds.length) + seeds.length) % seeds.length]; }
+
+        // slow, smooth noise in -1..1, the same for a given set of seeds
+        function drift(x, y, salt) {
+            var x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+            fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+            var a = seed(x0 * 37 + y0 * 101 + salt), b = seed((x0 + 1) * 37 + y0 * 101 + salt);
+            var c = seed(x0 * 37 + (y0 + 1) * 101 + salt), d = seed((x0 + 1) * 37 + (y0 + 1) * 101 + salt);
+            return 2 * (a + (b - a) * fx + (c + (d - c) * fx - a - (b - a) * fx) * fy) - 1;
+        }
+
+        function buildGrain(size, coarse) {
+            // a tile of paper grain: fine speckle plus a softer, coarser mottle
+            var n = size * size, fine = new Float32Array(n), soft = new Float32Array(n), out = new Float32Array(n);
+            var s = Math.floor(seed(3) * 4294967296) || 1;
+            function rnd() { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }
+            var i, x, y, k;
+            for (i = 0; i < n; i++) { fine[i] = rnd(); soft[i] = rnd(); }
+            var r = Math.max(1, Math.round(coarse)), tmp = new Float32Array(n), pass;
+            for (pass = 0; pass < 2; pass++) {       // two box blurs, wrapping at the edges
+                for (y = 0; y < size; y++) for (x = 0; x < size; x++) {
+                    var acc = 0; for (k = -r; k <= r; k++) acc += soft[y * size + ((x + k + size) % size)];
+                    tmp[y * size + x] = acc / (2 * r + 1);
+                }
+                for (y = 0; y < size; y++) for (x = 0; x < size; x++) {
+                    var acc2 = 0; for (k = -r; k <= r; k++) acc2 += tmp[((y + k + size) % size) * size + x];
+                    soft[y * size + x] = acc2 / (2 * r + 1);
+                }
+            }
+            var lo = 1, hi = 0;
+            for (i = 0; i < n; i++) { if (soft[i] < lo) lo = soft[i]; if (soft[i] > hi) hi = soft[i]; }
+            for (i = 0; i < n; i++) out[i] = 0.4 * (2 * fine[i] - 1) + 0.6 * (2 * (soft[i] - lo) / (hi - lo || 1) - 1);
+            return out;
+        }
+
+        function build(grid, max, water, aspect) {
+            var x, y, i, c, r, t, s;
+            // 1. the landscape: cubic interpolation, across then down
+            for (r = 0; r < ROWS; r++) {
+                for (x = 0; x < LW; x++) {
+                    s = x / Q - 0.5; c = Math.floor(s); t = s - c;
+                    var g0 = r * COLS;
+                    rowsUp[r * LW + x] = cubic(
+                        c - 1 >= 0 && c - 1 < COLS ? grid[g0 + c - 1] : 0,
+                        c >= 0 && c < COLS ? grid[g0 + c] : 0,
+                        c + 1 >= 0 && c + 1 < COLS ? grid[g0 + c + 1] : 0,
+                        c + 2 >= 0 && c + 2 < COLS ? grid[g0 + c + 2] : 0, t);
+                }
+            }
+            for (y = 0; y < LH; y++) {
+                s = y / Q - 0.5; r = Math.floor(s); t = s - r;
+                for (x = 0; x < LW; x++) {
+                    var v = cubic(
+                        r - 1 >= 0 && r - 1 < ROWS ? rowsUp[(r - 1) * LW + x] : 0,
+                        r >= 0 && r < ROWS ? rowsUp[r * LW + x] : 0,
+                        r + 1 >= 0 && r + 1 < ROWS ? rowsUp[(r + 1) * LW + x] : 0,
+                        r + 2 >= 0 && r + 2 < ROWS ? rowsUp[(r + 2) * LW + x] : 0, t) / max;
+                    land[y * LW + x] = v < 0 ? 0 : v > 1 ? 1 : v;
+                }
+            }
+            // 2. how far each point above the water spreads its ink
+            for (i = 0; i < LW * LH; i++) {
+                var n = land[i];
+                if (!(n > 0) || n < water) { own[i] = NONE; from[i] = -1; depth[i] = NONE; continue; }
+                var reach = n >= FLOOR ? REACH * Math.pow(n, REACH_EXP) - DRY : Math.log(n / FLOOR);
+                // one whole touch always leaves a mark, however tall the tallest peak has grown
+                var whole = (n * max - 0.30) / 0.65; whole = whole < 0 ? 0 : whole > 1 ? 1 : whole;
+                var least = whole > 0 ? -0.9 + 1.35 * whole * whole * (3 - 2 * whole) : NONE;
+                own[i] = reach > least ? reach : least;
+                if (own[i] < -4) { own[i] = NONE; from[i] = -1; depth[i] = NONE; continue; }
+                depth[i] = own[i]; from[i] = i;
+            }
+            // 3. spread it: depth(p) = the most any point q offers, own(q) - distance(p, q)
+            spread(aspect);
+            // 4. let neighbouring blots run together: fill the creases and pinholes
+            //    narrower than JOIN, as wet ink would (grow by JOIN, then shrink back)
+            //    Only the samples just outside the grown shape need to push back.
+            for (i = 0; i < LW * LH; i++) bent[i] = -JOIN - depth[i];      // above 0: outside the grown shape
+            for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) {
+                i = y * LW + x;
+                if (bent[i] > 0 && ((x > 0 && bent[i - 1] <= 0) || (x < LW - 1 && bent[i + 1] <= 0) ||
+                                    (y > 0 && bent[i - LW] <= 0) || (y < LH - 1 && bent[i + LW] <= 0))) { own[i] = bent[i]; from[i] = i; }
+                else { own[i] = NONE; from[i] = -1; }
+                depth[i] = own[i];
+            }
+            spread(aspect);
+            for (i = 0; i < LW * LH; i++) depth[i] = bent[i] > 0 ? -JOIN - bent[i] : -JOIN - depth[i];
+            // 5. how firmly the ink sits: the tallest peak nearby, against the tallest of all.
+            //    Strong agreement is solid black; a lone touch beside it is a sprayed mark.
+            for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) {
+                var m = 0;
+                for (var rr = r - 4; rr <= r + 4; rr++) { if (rr < 0 || rr >= ROWS) continue;
+                    for (var cc = c - 4; cc <= c + 4; cc++) { if (cc < 0 || cc >= COLS) continue;
+                        var gv = grid[rr * COLS + cc]; if (gv > m && gv >= water * max) m = gv; } }
+                peak[r * COLS + c] = m / max;
+            }
+            for (r = 0; r < ROWS; r++) for (c = 0; c < COLS; c++) {   // soften the steps between neighbours
+                var acc = 0, cnt = 0;
+                for (var r2 = r - 1; r2 <= r + 1; r2++) { if (r2 < 0 || r2 >= ROWS) continue;
+                    for (var c2 = c - 1; c2 <= c + 1; c2++) { if (c2 < 0 || c2 >= COLS) continue; acc += peak[r2 * COLS + c2]; cnt++; } }
+                peak2[r * COLS + c] = acc / cnt;
+            }
+            for (y = 0; y < LH; y++) {
+                var gy = y / Q - 0.5; gy = gy < 0 ? 0 : gy > ROWS - 1 ? ROWS - 1 : gy;
+                var r0 = Math.min(ROWS - 2, gy | 0), ty = gy - r0;
+                for (x = 0; x < LW; x++) {
+                    var gx = x / Q - 0.5; gx = gx < 0 ? 0 : gx > COLS - 1 ? COLS - 1 : gx;
+                    var c0 = Math.min(COLS - 2, gx | 0), tx = gx - c0, k = r0 * COLS + c0;
+                    var pa = peak2[k] + (peak2[k + 1] - peak2[k]) * tx, pb = peak2[k + COLS] + (peak2[k + COLS + 1] - peak2[k + COLS]) * tx;
+                    var f = (pa + (pb - pa) * ty - FIRM_FROM) / (FIRM_AT - FIRM_FROM); f = f < 0 ? 0 : f > 1 ? 1 : f;
+                    firm[y * LW + x] = f * f * (3 - 2 * f);
+                }
+            }
+            // 6. a slight wobble, so a blot is a blot and not a compass circle
+            var wk = aspect + '/' + seeds[0] + '/' + seeds[1];
+            if (wk !== wobbleKey) {
+                wobbleKey = wk;
+                for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) {
+                    var cx = x / Q, cy = y / Q * aspect;
+                    wobX[y * LW + x] = x + Q * (0.30 * drift(cx / 4.5, cy / 4.5, 11) + 0.10 * drift(cx / 1.7, cy / 1.7, 23));
+                    wobY[y * LW + x] = y + Q / aspect * (0.30 * drift(cx / 4.5, cy / 4.5, 57) + 0.10 * drift(cx / 1.7, cy / 1.7, 71));
+                }
+            }
+            for (i = 0; i < LW * LH; i++) bent[i] = sample(depth, wobX[i], wobY[i]);
+        }
+        // Each sample remembers where its ink comes from and passes that on to
+        // its neighbours, which gives true round distances, not city-block ones.
+        function spread(aspect) {
+            var x, y, i;
+            function offer(p, px, py, nb) {
+                var q = from[nb]; if (q < 0 || q === from[p]) return;
+                var dx = (px - q % LW) / Q, dy = (py - ((q / LW) | 0)) / Q * aspect;
+                var d = own[q] - Math.sqrt(dx * dx + dy * dy);
+                if (d > depth[p]) { depth[p] = d; from[p] = q; }
+            }
+            for (var sweep = 0; sweep < 2; sweep++) {
+                for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) {
+                    i = y * LW + x;
+                    if (x > 0) offer(i, x, y, i - 1);
+                    if (y > 0) { offer(i, x, y, i - LW); if (x > 0) offer(i, x, y, i - LW - 1); if (x < LW - 1) offer(i, x, y, i - LW + 1); }
+                }
+                for (y = LH - 1; y >= 0; y--) for (x = LW - 1; x >= 0; x--) {
+                    i = y * LW + x;
+                    if (x < LW - 1) offer(i, x, y, i + 1);
+                    if (y < LH - 1) { offer(i, x, y, i + LW); if (x < LW - 1) offer(i, x, y, i + LW + 1); if (x > 0) offer(i, x, y, i + LW - 1); }
+                }
+            }
+        }
+        function sample(a, x, y) {
+            if (x < 0) x = 0; else if (x > LW - 1.001) x = LW - 1.001;
+            if (y < 0) y = 0; else if (y > LH - 1.001) y = LH - 1.001;
+            var x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * LW + x0;
+            var top = a[i] + (a[i + 1] - a[i]) * fx, bot = a[i + LW] + (a[i + LW + 1] - a[i + LW]) * fx;
+            return top + (bot - top) * fy;
+        }
+
+        // Paint the ink for this grid onto ctx, which is W by H CSS pixels.
+        return function paint(ctx, W, H, grid, max, water, dpr) {
+            if (!(max > 0) || !(W > 0) || !(H > 0)) return;
+            var scale = Math.min(dpr || 1, 2);
+            if (W * H * scale * scale > 900000) scale = Math.sqrt(900000 / (W * H));
+            var pw = Math.max(1, Math.round(W * scale)), ph = Math.max(1, Math.round(H * scale));
+            var sum = 0, sum2 = 0, i;
+            for (i = 0; i < grid.length; i++) { sum += grid[i]; sum2 += grid[i] * (i % 31 + 1); }
+            var now = [pw, ph, max, water, sum, sum2, seeds[0], seeds[1]].join('/');
+            if (now !== key) {
+                key = now;
+                var cellW = W / COLS, aspect = (H / ROWS) / cellW;
+                build(grid, max, water, aspect);
+                var gk = Math.round(scale * 100) + '/' + seeds[3];
+                if (gk !== grainKey) { grainKey = gk; grain = buildGrain(256, 0.9 * scale); }
+                layer.width = pw; layer.height = ph;
+                var lctx = layer.getContext('2d');
+                var img = lctx.createImageData(pw, ph), px = img.data;
+                var thin = 1.3 / cellW;                    // an edge is never crisper than a pixel or so
+                var sx = (LW - 1) / pw, sy = (LH - 1) / ph, x, y, o = 0;
+                for (y = 0; y < ph; y++) {
+                    var ly = (y + 0.5) * sy; if (ly > LH - 1.001) ly = LH - 1.001;
+                    var y0 = ly | 0, fy = ly - y0, row = y0 * LW, gy = (y & 255) << 8;
+                    for (x = 0; x < pw; x++, o += 4) {
+                        var lx = (x + 0.5) * sx; if (lx > LW - 1.001) lx = LW - 1.001;
+                        var x0 = lx | 0, fx = lx - x0, j = row + x0;
+                        var top = bent[j] + (bent[j + 1] - bent[j]) * fx;
+                        var bot = bent[j + LW] + (bent[j + LW + 1] - bent[j + LW]) * fx;
+                        var d = top + (bot - top) * fy;
+                        if (d < -1.2) continue;
+                        var ft = firm[j] + (firm[j + 1] - firm[j]) * fx, fb = firm[j + LW] + (firm[j + LW + 1] - firm[j + LW]) * fx;
+                        var f = ft + (fb - ft) * fy;
+                        var soft = SOFT_FAINT + (SOFT_FIRM - SOFT_FAINT) * f; if (soft < thin) soft = thin;
+                        var rough = ROUGH_FAINT + (ROUGH_FIRM - ROUGH_FAINT) * f;
+                        var e = (d + rough * grain[gy | (x & 255)] + soft) / (2 * soft);
+                        e = e < 0 ? 0 : e > 1 ? 1 : e;
+                        var a = 0.965 * e * e * (3 - 2 * e);
+                        var h = (d + 0.9) / 0.9; h = h < 0 ? 0 : h > 1 ? 1 : h;   // a faint stain just outside the edge
+                        a = 1 - (1 - a) * (1 - 0.14 * h * h);
+                        px[o] = 8; px[o + 1] = 8; px[o + 2] = 12; px[o + 3] = (a * 255 + 0.5) | 0;
+                    }
+                }
+                lctx.putImageData(img, 0, 0);
+            }
+            ctx.drawImage(layer, 0, 0, W, H);
+        };
     }
+    var paintInk = makeInk(GRID_COLS, GRID_ROWS, colorSeeds);
 
     function render2D() {
         var s = setupCanvas(drawCanvas);
@@ -1556,39 +1785,8 @@
             ctx.fillRect(px, py, pw, ph);
         }
 
-        for (var r = 0; r < GRID_ROWS; r++) {
-            if (maxIntensity === 0) break;
-            for (var c = 0; c < GRID_COLS; c++) {
-                var idx = gridIdx(c, r);
-                var val = grid[idx];
-                if (val <= 0) continue;
-                var norm = val / maxIntensity;
-                if (norm < waterLevel) continue;
-
-                var seed1 = colorSeeds[idx];
-                var seed2 = colorSeeds[(idx + 13) % colorSeeds.length];
-                var minR = cellW * 0.30;
-                var maxR = cellW * 3.5;
-                var radius = minR + (maxR - minR) * Math.pow(norm, 0.6);
-                var cx = c * cellW + cellW / 2 + (seed1 - 0.5) * cellW * 0.4;
-                var cy = r * cellH + cellH / 2 + (seed2 - 0.5) * cellH * 0.4;
-
-                // Black blobs (Bleu II style) with intensity-modulated alpha
-                var alpha = 0.55 + 0.40 * Math.pow(norm, 0.5);
-                ctx.fillStyle = 'rgba(8,8,12,' + alpha + ')';
-                drawBlob(ctx, cx, cy, radius, seed1, seed2);
-                ctx.fill();
-
-                if (norm > 0.5) {
-                    ctx.save();
-                    ctx.globalAlpha = 0.18 * norm;
-                    ctx.fillStyle = '#000';
-                    drawBlob(ctx, cx + radius * 0.10, cy + radius * 0.15, radius * 1.05, seed1, seed2);
-                    ctx.fill();
-                    ctx.restore();
-                }
-            }
-        }
+        // the votes, as black ink on the blue (Bleu II)
+        if (maxIntensity > 0) paintInk(ctx, W, H, grid, maxIntensity, waterLevel, window.devicePixelRatio || 1);
 
         // your own touch, ringed in cyan (and the keyboard cursor, dashed)
         if (you && you.touched) {
