@@ -25,7 +25,13 @@ import { DurableObject } from 'cloudflare:workers';
 const COLS = 64, ROWS = 24;            // same grid as the single-player Miro
 const TOUCH_RADIUS = 3, TOUCH_INTENSITY = 1.0;
 const NAME_MAX = 60, EMAIL_MAX = 254;
-const JOIN_VERSION = 2;                // 2: joining needs an email and a claim-code fingerprint
+const JOIN_VERSION = 3;                // 2: joining needs an email and a claim-code fingerprint. 3: and the terms the page showed
+// Each sitting makes one work, numbered in order. The terms are what a person agrees
+// to by joining; the version they saw is kept with their name. Change the text only
+// together with TERMS_VERSION, so that the record of who agreed to what stays true.
+const WORK = n => 'Standing Canvas No. ' + n;
+const TERMS_VERSION = 1;
+const TERMS = n => `By joining, you become one of the co-authors of ${WORK(n)}. Anyone may share and reuse the finished work non-commercially, with credit to "the co-authors of ${WORK(n)}". Commercial use needs the agreement of the keeper, Samuel Vance-Law or a successor he names, given on behalf of all co-authors. Any money it brings is divided equally among the co-authors of that work.`;
 const MAIL_API = 'https://api.resend.com/emails';
 const MAIL_FROM = 'Democracy in Music <canvas@democracyinmusic.com>';
 const SITE_URL = 'https://democracyinmusic.com';
@@ -126,7 +132,7 @@ export class Canvas extends DurableObject {
     // ekey: the email as emailKey() reads it.  verified: 1 once the link was followed.
     // vhash: SHA-256 of the newest confirmation token.  vsent, vcount: when the last
     // email went to this co-author, and how many have.
-    for (const col of ['email TEXT', 'proof TEXT', 'ekey TEXT', 'verified INTEGER', 'vhash TEXT', 'vsent INTEGER', 'vcount INTEGER']) { try { this.sql.exec(`ALTER TABLE contributors ADD COLUMN ${col}`); } catch (_) {} }
+    for (const col of ['email TEXT', 'proof TEXT', 'ekey TEXT', 'verified INTEGER', 'vhash TEXT', 'vsent INTEGER', 'vcount INTEGER', 'terms INTEGER']) { try { this.sql.exec(`ALTER TABLE contributors ADD COLUMN ${col}`); } catch (_) {} }
     this.sql.exec(`CREATE INDEX IF NOT EXISTS contributors_proof ON contributors (proof)`);
     this.sql.exec(`CREATE INDEX IF NOT EXISTS contributors_ekey ON contributors (ekey)`);
     this.sql.exec(`CREATE INDEX IF NOT EXISTS contributors_vhash ON contributors (vhash)`);
@@ -180,15 +186,16 @@ export class Canvas extends DurableObject {
       cols: COLS, rows: ROWS, grid: b64(this.grid), max: this.max,
       touches: this.touches, authors: this.authors,
       sitting: this.sitting, title: this.title, openedAt: this.openedAt, locked: this.locked,
-      v: JOIN_VERSION, confirm: this.mailOn()
+      v: JOIN_VERSION, confirm: this.mailOn(),
+      work: WORK(this.sitting), terms: { v: TERMS_VERSION, text: TERMS(this.sitting) }
     };
   }
   mailOn() { return !!this.env.RESEND_API_KEY; }
   who(cid) {
     if (!cid) return null;
-    const r = this.sql.exec(`SELECT name, col, row, touched_at AS at, email, verified FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, cid).toArray()[0];
+    const r = this.sql.exec(`SELECT name, col, row, touched_at AS at, email, verified, terms FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, cid).toArray()[0];
     if (!r) return null;
-    const you = { name: r.name, touched: r.col !== null, col: r.col, row: r.row, at: r.at };
+    const you = { name: r.name, touched: r.col !== null, col: r.col, row: r.row, at: r.at, terms: r.terms || null };
     if (this.mailOn()) { you.verified = r.verified === 1 || r.col !== null; you.emailHint = emailHint(r.email); }
     return you;
   }
@@ -215,9 +222,10 @@ export class Canvas extends DurableObject {
     this.sql.exec(`UPDATE contributors SET vhash = ?, vsent = ?, vcount = ?, ekey = ? WHERE sitting = ? AND cid = ?`, await sha256('dim-confirm:' + token), now, (r.vcount || 0) + 1, r.ekey || emailKey(r.email), this.sitting, cid);
     this.sql.exec(`INSERT INTO mail_log (h, at) VALUES (?, ?)`, h, now);
     const link = (this.env.SITE_URL || SITE_URL).replace(/\/+$/, '') + '/canvas?confirm=' + token;
-    const text = `You joined the Standing Canvas at democracyinmusic.com, a single artwork made by everyone who adds a touch to it.\n\nFollow this link to confirm your email address. Your touch can then be locked in.\n\n${link}\n\nIf you did not join, ignore this message and nothing will happen.\n\nDemocracy in Music`;
-    const html = `<div style="font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#15140F;max-width:480px"><p>You joined the Standing Canvas at democracyinmusic.com, a single artwork made by everyone who adds a touch to it.</p><p>Confirm your email address, and your touch can then be locked in.</p><p style="margin:22px 0"><a href="${link}" style="background:#15140F;color:#F3EEDF;padding:11px 18px;text-decoration:none;font-weight:bold;letter-spacing:1px">CONFIRM MY EMAIL</a></p><p style="color:#4A463E;font-size:13px">Or paste this into your browser:<br>${link}</p><p style="color:#4A463E;font-size:13px">If you did not join, ignore this message and nothing will happen.</p><p>Democracy in Music</p></div>`;
-    const mail = { from: this.env.MAIL_FROM || MAIL_FROM, to: [r.email], subject: 'Confirm your email for the Standing Canvas', text, html };
+    const work = WORK(this.sitting);
+    const text = `You joined ${work} at democracyinmusic.com, a single artwork made by everyone who adds a touch to it.\n\nFollow this link to confirm your email address. Your touch can then be locked in.\n\n${link}\n\nIf you did not join, ignore this message and nothing will happen.\n\nDemocracy in Music`;
+    const html = `<div style="font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#15140F;max-width:480px"><p>You joined ${work} at democracyinmusic.com, a single artwork made by everyone who adds a touch to it.</p><p>Confirm your email address, and your touch can then be locked in.</p><p style="margin:22px 0"><a href="${link}" style="background:#15140F;color:#F3EEDF;padding:11px 18px;text-decoration:none;font-weight:bold;letter-spacing:1px">CONFIRM MY EMAIL</a></p><p style="color:#4A463E;font-size:13px">Or paste this into your browser:<br>${link}</p><p style="color:#4A463E;font-size:13px">If you did not join, ignore this message and nothing will happen.</p><p>Democracy in Music</p></div>`;
+    const mail = { from: this.env.MAIL_FROM || MAIL_FROM, to: [r.email], subject: 'Confirm your email for ' + work, text, html };
     if (this.env.MAIL_REPLY_TO) mail.reply_to = this.env.MAIL_REPLY_TO;
     try {
       const res = await fetch(this.env.MAIL_API || MAIL_API, { method: 'POST', headers: { Authorization: 'Bearer ' + this.env.RESEND_API_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(mail) });
@@ -303,7 +311,7 @@ export class Canvas extends DurableObject {
     const g = new Float32Array(s.grid instanceof ArrayBuffer ? s.grid : new Uint8Array(s.grid).buffer);
     let max = 0; for (let i = 0; i < g.length; i++) if (g[i] > max) max = g[i];
     const names = this.sql.exec(`SELECT name FROM contributors WHERE sitting = ? AND col IS NOT NULL ORDER BY joined_at`, no).toArray().map(r => r.name);
-    return json({ cols: COLS, rows: ROWS, grid: b64(g), max, touches: s.touches, authors: s.authors, sitting: s.no, title: s.title, openedAt: s.openedAt, closedAt: s.closedAt, names });
+    return json({ cols: COLS, rows: ROWS, grid: b64(g), max, touches: s.touches, authors: s.authors, sitting: s.no, work: WORK(s.no), title: s.title, openedAt: s.openedAt, closedAt: s.closedAt, names });
   }
   // The open sitting, or a closed one with ?sitting=N.
   sittingRecord(url) {
@@ -319,11 +327,12 @@ export class Canvas extends DurableObject {
   manifest(url) {
     const s = this.sittingRecord(url);
     if (!s) return json({ error: 'not found' }, 404);
-    const list = this.sql.exec(`SELECT name, joined_at AS joinedAt, col, row, touched_at AS touchedAt, proof FROM contributors WHERE sitting = ? ORDER BY joined_at`, s.no).toArray();
+    const list = this.sql.exec(`SELECT name, joined_at AS joinedAt, col, row, touched_at AS touchedAt, proof, terms FROM contributors WHERE sitting = ? ORDER BY joined_at`, s.no).toArray();
     return json({
-      session: { sitting: s.no, title: s.title || 'Untitled Composition', openedAt: s.openedAt, closedAt: s.closedAt, exportedAt: new Date().toISOString(), totalContributors: list.length, totalTouches: s.touches },
+      session: { sitting: s.no, work: WORK(s.no), title: s.title || WORK(s.no), openedAt: s.openedAt, closedAt: s.closedAt, exportedAt: new Date().toISOString(), totalContributors: list.length, totalTouches: s.touches },
       contributors: list,
-      statement: `This composition was collectively created by ${list.length} participants. Each contributor listed placed one touch on a shared canvas. All contributors are co-authors of this work.`,
+      statement: `${WORK(s.no)} was collectively created by ${list.length} participants. Each contributor listed placed one touch on a shared canvas. All contributors are co-authors of this work.`,
+      terms: { version: TERMS_VERSION, text: TERMS(s.no), note: 'Each co-author\'s line carries the version of the terms they were shown when they joined, or null if they joined before there were terms.' },
       proof: 'Each "proof" is the SHA-256 of the text "dim-canvas:" followed by that co-author\'s claim code, in capitals with the dashes taken out. Only the co-author holds the code.',
       grid: { cols: COLS, rows: ROWS, data: Array.from(s.grid) }
     }, 200, { 'Content-Disposition': `attachment; filename="miro-sitting-${s.no}.json"` });
@@ -332,7 +341,7 @@ export class Canvas extends DurableObject {
     const s = this.sittingRecord(url);
     if (!s) return json({ error: 'not found' }, 404);
     const names = this.sql.exec(`SELECT name FROM contributors WHERE sitting = ? ORDER BY joined_at`, s.no).toArray();
-    const lines = [s.title || 'Untitled Composition', `Sitting ${s.no}, opened ${s.openedAt.slice(0, 10)}`, '', `${names.length} Co-Authors:`, '', ...names.map((c, i) => `${i + 1}. ${c.name}`), '', `Total touches: ${s.touches}`];
+    const lines = [WORK(s.no) + (s.title ? ': ' + s.title : ''), `Opened ${s.openedAt.slice(0, 10)}`, '', `${names.length} Co-Authors:`, '', ...names.map((c, i) => `${i + 1}. ${c.name}`), '', `Total touches: ${s.touches}`];
     return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="miro-credits-sitting-${s.no}.txt"`, ...CORS } });
   }
 
@@ -347,7 +356,7 @@ export class Canvas extends DurableObject {
     if (action === 'contacts' && request.method === 'GET') {   // the private side of the registry: who to write to
       const asked = parseInt(new URL(request.url).searchParams.get('sitting') || '', 10);
       const no = Number.isInteger(asked) ? asked : this.sitting;
-      const rows = this.sql.exec(`SELECT pid AS id, name, email, joined_at AS joinedAt, col, row, touched_at AS touchedAt, proof IS NOT NULL AS hasCode, verified IS 1 AS confirmed FROM contributors WHERE sitting = ? ORDER BY joined_at`, no).toArray();
+      const rows = this.sql.exec(`SELECT pid AS id, name, email, joined_at AS joinedAt, col, row, touched_at AS touchedAt, proof IS NOT NULL AS hasCode, verified IS 1 AS confirmed, terms FROM contributors WHERE sitting = ? ORDER BY joined_at`, no).toArray();
       return json({ sitting: no, contacts: rows }, 200, { 'Cache-Control': 'no-store' });
     }
     if (request.method !== 'POST') return json({ error: 'not found' }, 404);
@@ -433,8 +442,9 @@ export class Canvas extends DurableObject {
       if (this.locked) return send({ t: 'error', code: 'locked', msg: 'The canvas is offline. Come back soon.' });
       const existing = this.who(a.cid);
       if (existing && existing.touched) return send({ t: 'joined', you: existing });   // their place is settled
-      // A page loaded before email was asked for sends neither of these.
-      if (m.email === undefined || m.proof === undefined) return send({ t: 'error', code: 'old-page', msg: 'This page is out of date. Reload it and try again.' });
+      // A page loaded before email was asked for sends neither of these, and one loaded
+      // before there were terms cannot have shown them: nobody joins without having seen them.
+      if (m.email === undefined || m.proof === undefined || m.terms !== TERMS_VERSION) return send({ t: 'error', code: 'old-page', msg: 'This page is out of date. Reload it and try again.' });
       const email = cleanEmail(m.email);
       if (!email) return send({ t: 'error', code: 'email', msg: 'Please enter an email address we can reach you at.' });
       const proof = typeof m.proof === 'string' && /^[0-9a-f]{64}$/.test(m.proof) ? m.proof : '';
@@ -448,7 +458,7 @@ export class Canvas extends DurableObject {
       if (existing) {                  // same browser again, before touching: keep their place, allow corrections
         const was = this.sql.exec(`SELECT ekey, verified FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, a.cid).one();
         const verified = was.ekey === ekey && was.verified === 1 ? 1 : known();
-        this.sql.exec(`UPDATE contributors SET name = ?, email = ?, proof = ?, ekey = ?, verified = ? WHERE sitting = ? AND cid = ?`, name, email, proof, ekey, verified, this.sitting, a.cid);
+        this.sql.exec(`UPDATE contributors SET name = ?, email = ?, proof = ?, ekey = ?, verified = ?, terms = ? WHERE sitting = ? AND cid = ?`, name, email, proof, ekey, verified, TERMS_VERSION, this.sitting, a.cid);
         if (was.ekey !== ekey) this.sql.exec(`UPDATE contributors SET vhash = NULL, vsent = NULL WHERE sitting = ? AND cid = ?`, this.sitting, a.cid);   // a link sent to the old address no longer counts
         send({ t: 'joined', you: this.who(a.cid) });
         if (this.mailOn() && !verified) send({ t: 'mail', ...(await this.sendConfirmation(a.cid)) });
@@ -460,12 +470,19 @@ export class Canvas extends DurableObject {
       recent.push(now); this.joins.set(a.addr, recent);
       const pid = randomId(), joinedAt = new Date().toISOString();
       const verified = known();
-      this.sql.exec(`INSERT INTO contributors (sitting, cid, pid, name, joined_at, email, proof, ekey, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, this.sitting, a.cid, pid, name, joinedAt, email, proof, ekey, verified);
+      this.sql.exec(`INSERT INTO contributors (sitting, cid, pid, name, joined_at, email, proof, ekey, verified, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, this.sitting, a.cid, pid, name, joinedAt, email, proof, ekey, verified, TERMS_VERSION);
       this.authors += 1; this.put('authors', this.authors);
       send({ t: 'joined', you: this.who(a.cid) });
       this.queue({ t: 'author', id: pid, name, joinedAt, authors: this.authors });
       if (this.mailOn() && !verified) send({ t: 'mail', ...(await this.sendConfirmation(a.cid)) });
       return;
+    }
+    if (m.t === 'agree') {             // someone who joined before there were terms has now been shown them
+      ws.serializeAttachment(a);
+      const me = this.who(a.cid);
+      if (!me || m.terms !== TERMS_VERSION) return;
+      if (!me.touched && !me.terms) this.sql.exec(`UPDATE contributors SET terms = ? WHERE sitting = ? AND cid = ?`, TERMS_VERSION, this.sitting, a.cid);
+      return send({ t: 'agreed', you: this.who(a.cid) });
     }
     if (m.t === 'resend') {            // the confirmation email, once more
       ws.serializeAttachment(a);
@@ -480,6 +497,7 @@ export class Canvas extends DurableObject {
       const me = this.who(a.cid);
       if (!me) return send({ t: 'error', code: 'not-joined', msg: 'Join with your name first.' });
       if (me.touched) return send({ t: 'error', code: 'touched', msg: 'You have already placed your touch.' });
+      if (!me.terms) return send({ t: 'error', code: 'terms', msg: 'Reload the page and read the terms before you lock in a touch.' });
       if (this.mailOn()) {
         if (!me.verified) return send({ t: 'error', code: 'unconfirmed', msg: 'Confirm your email first. We sent you a link.' });
         const mine = this.sql.exec(`SELECT ekey FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, a.cid).one().ekey;

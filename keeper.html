@@ -233,8 +233,8 @@
         e.preventDefault();
         var no = copySitting();
         call('contacts?sitting=' + no).then(function(d) {
-            var lines = [['name', 'email', 'email confirmed', 'joined', 'touched', 'column', 'row', 'has claim code'].map(csvCell).join(',')];
-            d.contacts.forEach(function(c) { lines.push([c.name, c.email, c.confirmed ? 'yes' : 'no', when(c.joinedAt), when(c.touchedAt), c.col, c.row, c.hasCode ? 'yes' : 'no'].map(csvCell).join(',')); });
+            var lines = [['name', 'email', 'email confirmed', 'agreed to terms', 'joined', 'touched', 'column', 'row', 'has claim code'].map(csvCell).join(',')];
+            d.contacts.forEach(function(c) { lines.push([c.name, c.email, c.confirmed ? 'yes' : 'no', c.terms ? 'version ' + c.terms : 'no (joined before there were terms)', when(c.joinedAt), when(c.touchedAt), c.col, c.row, c.hasCode ? 'yes' : 'no'].map(csvCell).join(',')); });
             var a = document.createElement('a');
             a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }));
             a.download = 'miro-contacts-sitting-' + no + '.csv'; document.body.appendChild(a); a.click(); a.remove();
