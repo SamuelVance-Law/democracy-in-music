@@ -745,60 +745,52 @@
             margin: 0 8px;
         }
 
-        .status-strip {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 10px;
-            color: var(--ink-mid);
-            letter-spacing: 0.6px;
-            text-transform: uppercase;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            max-width: 360px;
+        /* THE GUIDE: the whole path in one row, the one thing to do now in plain words,
+           and the one button for it, directly above the canvas */
+        .guide { margin: 0 0 14px; }
+        .guide[hidden] { display: none; }
+        .g-steps { display: flex; gap: 4px; margin-bottom: 6px; counter-reset: gs; }
+        .g-step {
+            flex: 1; counter-increment: gs; white-space: nowrap;
+            font-family: 'Hanken Grotesk', sans-serif; font-size: 9.5px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase;
+            color: #8D8672; border-top: 3px solid var(--cream-edge); padding-top: 5px;
         }
-        .status-strip .acc { color: var(--ink); font-weight: 700; }
-
-        /* TRY, THEN LOCK: from joining until the touch is locked in, two numbered
-           lines take the place of the status strip and LOCK IT IN sits where JOIN was */
-        .try-steps {
-            flex: 1; min-width: 0;
-            font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.4px; line-height: 1.35;
-            text-transform: uppercase; color: var(--ink-mid);
-            display: flex; flex-direction: column; gap: 4px;
+        .g-step[hidden] { display: none; }
+        .g-step::before { content: counter(gs); margin-right: 5px; }
+        .g-step.done { color: var(--ink-mid); border-top-color: var(--ink); }
+        .g-step.done::before { content: '\2713'; }
+        .g-step.now { color: var(--ink); border-top-color: var(--te-yellow); }
+        .g-now {
+            background: var(--ink); color: #F3EEDC; border-radius: 8px; padding: 13px 14px;
+            /* a fixed height on phones too, so the canvas never moves under a finger as the sentence changes */
+            display: flex; align-items: center; gap: 12px; min-height: 106px;
         }
-        .try-steps > div { display: flex; align-items: flex-start; gap: 7px; }
-        .try-steps > div > span[id] { text-wrap: balance; }
-        .try-steps .note { color: var(--ink); font-weight: 700; }
-        .try-steps .resend {
-            flex: none; margin-left: 4px; padding: 0; background: none; border: 0; border-bottom: 1px solid currentColor;
-            font: inherit; letter-spacing: inherit; text-transform: uppercase; color: var(--ink); font-weight: 700; cursor: pointer;
+        .g-now p { margin: 0; flex: 1; min-width: 0; font-family: 'Hanken Grotesk', sans-serif; font-size: 15px; line-height: 1.35; font-weight: 500; text-wrap: balance; }
+        .g-now p small { display: block; font-size: 12.5px; color: #B9B29C; margin-top: 3px; font-weight: 400; }
+        .g-now p small:empty { display: none; }
+        .g-act { flex: none; display: flex; gap: 8px; align-items: center; }
+        .g-btn {
+            font-family: 'Hanken Grotesk', sans-serif; font-size: 11px; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase;
+            border: 0; border-radius: 6px; padding: 12px 14px; background: var(--te-yellow); color: var(--ink); cursor: pointer; white-space: nowrap;
         }
-        .try-steps .resend:disabled { opacity: 0.45; cursor: default; }
-        .try-steps .resend:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+        .g-btn[hidden] { display: none; }
+        .g-btn:hover { background: #F6D560; }
+        .g-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .g-btn:focus-visible { outline: 2px solid #F3EEDC; outline-offset: 2px; }
+        .g-btn.lock { background: var(--te-blue); color: #06222B; }
+        .g-btn.lock:hover { background: #6BD3EC; }
+        .g-btn.quiet { background: transparent; color: var(--te-yellow); text-decoration: underline; padding: 12px 4px; }
+        .g-btn.quiet:hover { background: transparent; color: #F6D560; }
+        @media (min-width: 801px) {
+            .g-now p { font-size: 16px; }
+            .g-now p small { font-size: 13.5px; }
+            /* a fixed height, so the modules below never move as the sentence changes */
+            .g-now { min-height: 68px; padding: 10px 16px; }
+        }
         .join-notice { margin: 0 0 14px !important; padding: 10px 12px; background: rgba(80,200,230,0.20); border: 1px solid rgba(20,120,150,0.55); color: var(--ink); font-size: 13.5px !important; line-height: 1.45 !important; text-align: left; }
         .join-notice.bad { background: rgba(212,48,48,0.10); border-color: rgba(163,32,32,0.6); color: #7A1414; }
-        .try-steps .n {
-            width: 14px; height: 14px; border-radius: 50%; flex: none; margin-top: -1px;
-            display: inline-flex; align-items: center; justify-content: center;
-            font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: 0;
-            border: 1px solid rgba(0,0,0,0.4); color: var(--ink-mid);
-        }
-        .try-steps .now { color: var(--ink); font-weight: 700; }
-        .try-steps .now .n { background: var(--ink); border-color: var(--ink); color: var(--cream); }
-        .try-steps .later { opacity: 0.7; }
-        .transport.trying .transport-rule, .transport.trying .status-strip { display: none; }
-        /* the buttons keep their width; a long name shortens the status strip instead */
+        /* the buttons keep their width */
         .transport .trans-btn { flex: none; white-space: nowrap; }
-        .lock-btn:not(:disabled) { background: var(--te-blue); color: #06222B; }
-        .lock-btn:not(:disabled):hover { background: #6BD3EC; }
-        .lock-btn:not(:disabled) .led { background: #06222B; opacity: 0.55; }
-        .lock-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-        @media (max-width: 800px) {
-            /* stacked layout: the two lines get a row of their own above the buttons */
-            .transport.trying .try-steps { flex-basis: 100%; order: -1; font-size: 11px; gap: 6px; margin-bottom: 4px; }
-            .transport.trying .lock-btn { margin-left: auto; padding: 12px 16px; }
-            .try-steps .resend { padding: 6px 0; margin-top: -6px; }
-        }
 
         .output-jacks {
             display: flex;
@@ -1161,7 +1153,6 @@
         .terms-foot { display: block; margin-top: 8px; }
         .terms-foot[hidden] { display: none; }
         .manual-body .terms-version { font-size: 12px; color: var(--ink-mid); }
-        #joinBtn { background: var(--ink); color: var(--te-yellow); }
         .join-card { max-height: calc(100vh - 32px); overflow-y: auto; }
         .embedded .join-card { max-height: none; }
         .claim-code {
@@ -1182,7 +1173,6 @@
         @media (max-width: 800px) {
             .name-list { max-height: 220px; }
             .module-header .serial { display: none; }
-            .status-strip { display: none; }
         }
     </style>
 </head>
@@ -1308,6 +1298,24 @@
                 </div>
             </div>
 
+            <div class="guide" id="guide" role="status" aria-live="polite">
+                <div class="g-steps" aria-hidden="true">
+                    <span class="g-step" id="gs1">Join</span>
+                    <span class="g-step" id="gs2">Confirm</span>
+                    <span class="g-step" id="gs3">Try a spot</span>
+                    <span class="g-step" id="gs4">Lock it in</span>
+                </div>
+                <div class="g-now">
+                    <p><span id="guideLine">Connecting to the canvas.</span><small id="guideSub"></small></p>
+                    <div class="g-act">
+                        <button class="g-btn" id="joinBtn">JOIN</button>
+                        <button class="g-btn quiet" id="resendBtn" hidden>RESEND</button>
+                        <button class="g-btn lock" id="lockBtn" hidden disabled>LOCK IT IN</button>
+                        <button class="g-btn" id="receiptBtn" hidden>RECEIPT</button>
+                    </div>
+                </div>
+            </div>
+
             <div class="composition">
                 <div class="canvas-wrap" id="canvasWrap">
                     <canvas class="draw-canvas" id="drawCanvas" tabindex="0" role="application" aria-label="The shared canvas. Arrow keys move a cursor; Enter tries that spot. Nothing is placed until you press Lock it in."></canvas>
@@ -1318,17 +1326,6 @@
             <div class="transport" id="transport">
                 <button class="trans-btn" id="playBtn"><span class="led"></span>▶ SCAN</button>
                 <button class="trans-btn" id="stopBtn"><span class="led"></span>■ STOP</button>
-                <div class="transport-rule"></div>
-                <div class="status-strip" id="statusStrip" role="status"></div>
-                <div class="try-steps" id="tryBar" role="status" hidden>
-                    <div id="stepTry"><span class="n">2</span><span id="tryText"></span></div>
-                    <div id="stepLock"><span class="n">3</span><span id="lockText"></span><button class="resend" id="resendBtn" hidden>resend</button></div>
-                    <div id="tryNoteLine" hidden><span class="note" id="tryNoteText"></span></div>
-                </div>
-                <div class="transport-rule"></div>
-                <button class="trans-btn" id="joinBtn"><span class="led"></span>JOIN</button>
-                <button class="trans-btn lock-btn" id="lockBtn" hidden disabled><span class="led"></span>LOCK IT IN</button>
-                <button class="trans-btn" id="receiptBtn" hidden><span class="led"></span>RECEIPT</button>
             </div>
 
             <div class="output-jacks" id="patchOuts">
@@ -1345,7 +1342,7 @@
     </section>
 
     <!-- DP—02 SCOPE (3D wireframe terrain) -->
-    <section class="module display scope" id="dp02" data-x="60" data-y="510" style="transform: translate(60px, 510px);">
+    <section class="module display scope" id="dp02" data-x="60" data-y="620" style="transform: translate(60px, 620px);">
         <header class="module-header">
             <span class="model">MI·02</span>
             <span class="model-name">scope</span>
@@ -1391,7 +1388,7 @@
     </section>
 
     <!-- DP—03 TAPE (sonification score) -->
-    <section class="module display tape" id="dp03" data-x="640" data-y="510" style="transform: translate(640px, 510px);">
+    <section class="module display tape" id="dp03" data-x="640" data-y="620" style="transform: translate(640px, 620px);">
         <header class="module-header">
             <span class="model">MI·03</span>
             <span class="model-name">tape</span>
@@ -1968,10 +1965,10 @@
     }
     var lockTimer = null;
     function tryTouch(col, row) {
-        if (viewOnly) { say('CLOSED', 'this sitting is finished'); return; }
+        if (viewOnly) return;
         if (!you) { openJoin(); return; }
-        if (you.touched) { say('PLACED', 'your touch is the ringed one'); return; }
-        if (locked) { say('OFFLINE', 'the canvas is offline, come back soon'); return; }
+        if (you.touched) { note('Your touch is already in. It is the one ringed in cyan.'); return; }
+        if (locked) { note('The canvas is paused for a moment. Come back soon.'); return; }
         if (locking) return;
         trial = { col: col, row: row }; tryNote = '';
         compose(); afterEdit(); refreshStanding();
@@ -1980,13 +1977,12 @@
     function endLocking() { locking = false; if (lockTimer) { clearTimeout(lockTimer); lockTimer = null; } }
     function lockIn() {
         if (!trial || !you || you.touched || viewOnly || locking || unconfirmed()) return;
-        if (locked) { say('OFFLINE', 'the canvas is offline, come back soon'); return; }
+        if (locked) { note('The canvas is paused for a moment. Come back soon.'); return; }
         if (!send({ t: 'touch', col: trial.col, row: trial.row })) {
-            say('OFFLINE', 'not connected, try again in a moment');
-            tryNote = 'not connected · your spot is still here'; refreshStanding(); return;
+            tryNote = 'Not connected. Your spot is still here.'; refreshStanding(); return;
         }
         locking = true; tryNote = ''; refreshStanding();
-        lockTimer = setTimeout(function() { if (locking) { endLocking(); tryNote = 'no answer from the canvas · try again'; refreshStanding(); } }, 6000);
+        lockTimer = setTimeout(function() { if (locking) { endLocking(); tryNote = 'No answer from the canvas. Try again.'; refreshStanding(); } }, 6000);
     }
     // A tap or click tries a spot. A swipe that starts on the canvas scrolls
     // the page instead (touch-action: pan-y), so a reader passing by on a phone
@@ -2603,7 +2599,6 @@
     var configured = /^https?:\/\//.test(SERVER) && SERVER.indexOf('YOUR-SUBDOMAIN') === -1;
     var viewSitting = parseInt(new URLSearchParams(location.search).get('sitting') || '', 10);
     var ws = null, wsOpen = false, retry = 1000, locked = false, authors = 0, sittingNo = 0, entered = false, threeBuilt = false;
-    var statusStrip = document.getElementById('statusStrip');
     var drawPrompt = document.getElementById('drawPrompt');
     var sittingInfo = document.getElementById('sittingInfo');
     var lcdAuthors = document.getElementById('lcdAuthors');
@@ -2623,20 +2618,17 @@
     var joinSmall = document.getElementById('joinSmall');
     var joinSub = document.getElementById('joinSub');
     var names = [], oldestSeen = null, waitingToJoin = false;
-    var tryBar = document.getElementById('tryBar');
-    var tryText = document.getElementById('tryText');
     var lockBtn = document.getElementById('lockBtn');
-    var stepTry = document.getElementById('stepTry');
-    var stepLock = document.getElementById('stepLock');
-    var lockText = document.getElementById('lockText');
     var resendBtn = document.getElementById('resendBtn');
-    var tryNoteLine = document.getElementById('tryNoteLine');
-    var tryNoteText = document.getElementById('tryNoteText');
     var joinNotice = document.getElementById('joinNotice');
     var joinConfirmNote = document.getElementById('joinConfirmNote');
     var noteTimer = null;
     var transport = document.getElementById('transport');
-    var tryNote = '';          // a problem to show in the try bar (not connected, no answer)
+    var tryNote = '';          // something to say in the guide for a few seconds (not connected, no answer, an email went out)
+    var guide = document.getElementById('guide'), guideLine = document.getElementById('guideLine'), guideSub = document.getElementById('guideSub');
+    var gSteps = [1, 2, 3, 4].map(function(i) { return document.getElementById('gs' + i); });
+    function note(text) { tryNote = text; refreshGuide(); }
+    var TAP = window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click';
     var serverV = 0;           // 2 or more: the server keeps emails and claim-code fingerprints
     var pendingCode = null;    // the code sent with a join that has not been answered yet
 
@@ -2673,12 +2665,6 @@
         try { localStorage.setItem('dim-canvas-id', cid); } catch (_) {}
     }
 
-    function say(head, rest) {
-        statusStrip.textContent = '';
-        var b = document.createElement('span'); b.className = 'acc'; b.textContent = head;
-        statusStrip.appendChild(b);
-        statusStrip.appendChild(document.createTextNode(' · ' + rest));
-    }
     function fmtDate(iso) {
         var d = new Date(iso); if (isNaN(d)) return '';
         return d.getDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()] + ' ' + d.getFullYear();
@@ -2689,59 +2675,53 @@
         return new Float32Array(u8.buffer);
     }
     function refreshStanding() {
-        joinBtn.hidden = !!you || viewOnly;
-        receiptBtn.hidden = viewOnly || !(you && you.touched && codeFor(sittingNo));
         if (viewOnly) drawPrompt.textContent = '';
         else if (!wsOpen) drawPrompt.textContent = configured ? 'connecting to the canvas' : 'the canvas is not connected yet';
         else if (locked) drawPrompt.textContent = 'the canvas is offline';
         else if (!you) drawPrompt.textContent = 'join to place your touch';
         else if (!you.touched) drawPrompt.textContent = 'tap anywhere to try a spot';
         else drawPrompt.textContent = '';
-        refreshTryBar();
+        refreshGuide();
         // the prompt sits over the canvas until there is a spot on it to look at
         var showPrompt = !!drawPrompt.textContent && !(you && you.touched) && !trial && !ownPending;
         drawPrompt.style.opacity = showPrompt ? '1' : '0';
         drawPrompt.style.color = voteCount > 0 ? 'rgba(255,255,255,0.85)' : '';
         drawPrompt.style.textShadow = voteCount > 0 ? '0 1px 6px rgba(0,0,0,0.7)' : '';
-        if (viewOnly) return;
-        if (!wsOpen) say(configured ? 'OFFLINE' : 'NOT SET UP', configured ? 'trying to reach the canvas' : 'no server address yet');
-        else if (locked) say('OFFLINE', 'the canvas is offline, come back soon');
-        else if (!you) say('OPEN', 'join to add your touch');
-        else if (!you.touched) say(you.name.toUpperCase(), trial ? 'trying a spot · lock it in when it sounds right' : 'tap the canvas to try a spot');
-        else say(you.name.toUpperCase(), 'your touch is ringed · press scan');
     }
-    // The path from joining to a locked touch: try a spot, then lock it in.
-    // Two short lines take the place of the status strip, and LOCK IT IN takes
-    // the slot where JOIN was and RECEIPT will be.
-    function refreshTryBar() {
-        var show = !!you && !you.touched && !viewOnly;
-        tryBar.hidden = !show; lockBtn.hidden = !show;
-        transport.classList.toggle('trying', show);
-        if (!show) return;
-        var ready = wsOpen && !locked, wait = unconfirmed();
-        // a note (something went wrong, or an email went out) stands in for both lines, then goes
-        tryNoteLine.hidden = !tryNote; stepTry.hidden = stepLock.hidden = !!tryNote;
-        tryNoteText.textContent = tryNote;
-        if (noteTimer) { clearTimeout(noteTimer); noteTimer = null; }
-        if (tryNote) noteTimer = setTimeout(function() { noteTimer = null; tryNote = ''; refreshTryBar(); }, 8000);
-        stepTry.className = trial ? '' : 'now';
-        stepLock.className = wait ? 'now' : (trial && ready && !locking ? 'now' : (trial ? '' : 'later'));
+    // The guide above the canvas: where you are on the path from joining to a locked
+    // touch, the one thing to do now, and the one button for it.
+    function refreshGuide() {
+        guide.hidden = viewOnly;
+        if (viewOnly) return;
+        var active = !!you && !you.touched, ready = wsOpen && !locked, wait = unconfirmed();
+        var step = !you ? 1 : you.touched ? 5 : wait ? 2 : !trial ? 3 : 4;
+        gSteps[1].hidden = !confirmOn;
+        gSteps.forEach(function(el, i) { el.className = 'g-step' + (i + 1 < step ? ' done' : i + 1 === step ? ' now' : ''); });
+        joinBtn.hidden = !!you;
+        resendBtn.hidden = !(active && wait && ready);
+        lockBtn.hidden = !(active && !wait && (trial || locking));
         lockBtn.disabled = !trial || locking || !ready || wait;
-        lockBtn.lastChild.textContent = locking ? 'LOCKING' : 'LOCK IT IN';
-        resendBtn.hidden = !(wait && ready);
-        tryText.textContent = trial
-            ? 'trying ' + SCALE_NAMES[pitchOf(trial.row)] + ' at ' + (trial.col / GRID_COLS * SCAN_DURATION).toFixed(1) + ' s · tap to move, scan to hear'
-            : 'tap the canvas to try a spot';
-        if (!wsOpen) lockText.textContent = trial ? 'reconnecting · your spot is still here' : 'reconnecting to the canvas';
-        else if (locked) lockText.textContent = 'the canvas is offline for a moment';
-        else if (locking) lockText.textContent = 'locking your touch in';
-        else if (wait) lockText.textContent = trial ? 'confirm your email to lock it in · link sent' : 'meanwhile, follow the link we emailed you';
-        else if (!trial) lockText.textContent = 'then lock it in. until then nothing is placed';
-        else lockText.textContent = 'lock it in when it sounds right · it is final';
+        lockBtn.textContent = locking ? 'LOCKING' : 'LOCK IT IN';
+        receiptBtn.hidden = !(you && you.touched && codeFor(sittingNo));
+        // a note (something went wrong, or an email went out) stands in for the instruction, then goes
+        if (noteTimer) { clearTimeout(noteTimer); noteTimer = null; }
+        if (tryNote) noteTimer = setTimeout(function() { noteTimer = null; tryNote = ''; refreshGuide(); }, 8000);
+        var spot = trial ? SCALE_NAMES[pitchOf(trial.row)] + ', ' + (trial.col / GRID_COLS * SCAN_DURATION).toFixed(1) + ' seconds in' : '';
+        var line, sub = '';
+        if (tryNote) line = tryNote;
+        else if (!wsOpen) { line = configured ? 'Reconnecting to the canvas.' : 'The canvas is not connected yet.'; sub = trial ? 'Your spot is still here.' : ''; }
+        else if (locked) { line = 'The canvas is paused for a moment.'; sub = you && you.touched ? 'Your touch is safe.' : 'You can still look and listen. Come back soon.'; }
+        else if (!you) { line = 'Add one touch to a piece of music made by everyone.'; sub = 'It takes about two minutes.'; }
+        else if (you.touched) { line = 'Your touch is in, ringed in cyan.'; sub = codeFor(sittingNo) ? 'Keep your receipt: it proves the mark is yours.' : 'Press Scan to hear the whole canvas.'; }
+        else if (locking) line = 'Locking your touch in.';
+        else if (wait) { line = 'Check your inbox. We sent a link to ' + (you.emailHint || 'your email') + '.'; sub = trial ? 'Your spot (' + spot + ') can be locked in once you follow the link.' : 'You can try spots while you wait.'; }
+        else if (!trial) { line = TAP + ' anywhere on the blue to try a spot.'; sub = 'Nothing is placed until you lock it in.'; }
+        else { line = 'Your spot: ' + spot + '.'; sub = TAP + ' elsewhere to move it. Locking in is final.'; }
+        guideLine.textContent = line; guideSub.textContent = sub;
     }
     lockBtn.addEventListener('click', lockIn);
     resendBtn.addEventListener('click', function() {
-        if (!send({ t: 'resend' })) { tryNote = 'not connected · try again in a moment'; refreshStanding(); return; }
+        if (!send({ t: 'resend' })) { tryNote = 'Not connected. Try again in a moment.'; refreshStanding(); return; }
         resendBtn.disabled = true; setTimeout(function() { resendBtn.disabled = false; }, 4000);
     });
     function setCounts() {
@@ -2850,16 +2830,16 @@
         else if (m.t === 'agreed') { if (m.you) you = m.you; refreshJoinCard(); refreshStanding(); }
         else if (m.t === 'verified') {     // the link in the email was followed, here or on another device
             if (m.you) you = m.you; else if (you) you.verified = true;
-            tryNote = 'email confirmed'; refreshStanding(); refreshJoinCard(); showConfirmNotice();
+            tryNote = 'Email confirmed. Now try a spot.'; refreshStanding(); refreshJoinCard(); showConfirmNotice();
         }
         else if (m.t === 'mail') {         // what became of the confirmation email
-            if (m.code !== 'nothing') { tryNote = m.ok ? 'sent · look in your inbox and your spam folder' : m.msg; refreshStanding(); }
+            if (m.code !== 'nothing') { tryNote = m.ok ? 'Sent. Look in your inbox and your spam folder.' : m.msg; refreshStanding(); }
         }
         else if (m.t === 'error') {
             waitingToJoin = false;
-            if (startOverlay.style.display !== 'none') joinError.textContent = m.msg; else say('NOTE', m.msg);
+            if (startOverlay.style.display !== 'none') joinError.textContent = m.msg; else tryNote = m.msg;   // shown in the guide for a few seconds
             if (locking) endLocking();
-            if (you && !you.touched) tryNote = m.msg;   // the two lines stand where the status strip was
+            if (you && !you.touched) tryNote = m.msg;   // shown in the guide for a few seconds
             if (m.code === 'touched' && you) { you.touched = true; trial = null; tryNote = ''; compose(); afterEdit(); }
             refreshStanding();
         }
@@ -3029,7 +3009,7 @@
             joinStatement.textContent = (s.title ? s.title + '. ' : '') + (s.work || 'Standing Canvas No. ' + s.sitting) + ', ' + fmtDate(s.openedAt) + ' to ' + fmtDate(s.closedAt) + '. Made by ' + s.authors + (s.authors === 1 ? ' person.' : ' people.') + ' It is finished: you can look and listen, but nothing more can be added.';
             names = s.names.map(function(n, i) { return { id: 'a' + i, name: n, joinedAt: String(i), touched: 1 }; }).reverse();
             regCount.textContent = String(s.names.length);
-            renderNames(); say('CLOSED', 'no. ' + s.sitting + ' · finished');
+            renderNames();
         }).catch(function() { joinStatement.textContent = 'Could not reach the canvas.'; });
     }
     refreshStanding();
