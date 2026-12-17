@@ -1114,12 +1114,14 @@
         var firm = new Float32Array(LW * LH);        // 0 = a faint, sprayed mark; 1 = solid ink
         var wobX = new Float32Array(LW * LH), wobY = new Float32Array(LW * LH), wobbleKey = '';
         var NONE = -1e4;
-        var REACH = 3.55, REACH_EXP = 0.6, DRY = 0.25;   // spread = REACH * height^EXP - DRY
+        // spread = REACH * height^EXP - DRY. A lone full-strength touch comes out about
+        // 2.2 cells in radius, close to the part of it that can be heard.
+        var REACH = 2.45, REACH_EXP = 0.94, DRY = 0.25;
         var FLOOR = Math.pow(DRY / REACH, 1 / REACH_EXP); // height at which ink first takes
-        var JOIN = 0.8;                              // creases narrower than this fill in
+        var JOIN = 0.55;                             // creases narrower than this fill in
         var FIRM_FROM = 0.08, FIRM_AT = 0.55;        // local peak (0..1) from sprayed to solid
-        var SOFT_FIRM = 0.30, SOFT_FAINT = 0.22;     // half-width of the edge
-        var ROUGH_FIRM = 0.18, ROUGH_FAINT = 0.70;   // how far the grain pushes the edge about
+        var SOFT_FIRM = 0.20, SOFT_FAINT = 0.16;     // half-width of the edge
+        var ROUGH_FIRM = 0.13, ROUGH_FAINT = 0.48;   // how far the grain pushes the edge about
         var layer = document.createElement('canvas');
         var grain = null, grainKey = '';
         var key = '';
@@ -1246,8 +1248,8 @@
                 wobbleKey = wk;
                 for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) {
                     var cx = x / Q, cy = y / Q * aspect;
-                    wobX[y * LW + x] = x + Q * (0.30 * drift(cx / 4.5, cy / 4.5, 11) + 0.10 * drift(cx / 1.7, cy / 1.7, 23));
-                    wobY[y * LW + x] = y + Q / aspect * (0.30 * drift(cx / 4.5, cy / 4.5, 57) + 0.10 * drift(cx / 1.7, cy / 1.7, 71));
+                    wobX[y * LW + x] = x + Q * (0.20 * drift(cx / 3.2, cy / 3.2, 11) + 0.07 * drift(cx / 1.3, cy / 1.3, 23));
+                    wobY[y * LW + x] = y + Q / aspect * (0.20 * drift(cx / 3.2, cy / 3.2, 57) + 0.07 * drift(cx / 1.3, cy / 1.3, 71));
                 }
             }
             for (i = 0; i < LW * LH; i++) bent[i] = sample(depth, wobX[i], wobY[i]);
@@ -1320,7 +1322,7 @@
                         var e = (d + rough * grain[gy | (x & 255)] + soft) / (2 * soft);
                         e = e < 0 ? 0 : e > 1 ? 1 : e;
                         var a = 0.965 * e * e * (3 - 2 * e);
-                        var h = (d + 0.9) / 0.9; h = h < 0 ? 0 : h > 1 ? 1 : h;   // a faint stain just outside the edge
+                        var h = (d + 0.6) / 0.6; h = h < 0 ? 0 : h > 1 ? 1 : h;   // a faint stain just outside the edge
                         a = 1 - (1 - a) * (1 - 0.14 * h * h);
                         px[o] = 8; px[o + 1] = 8; px[o + 2] = 12; px[o + 3] = (a * 255 + 0.5) | 0;
                     }
