@@ -1099,6 +1099,8 @@
     //  3. Blots that nearly touch run together, as wet ink would.
     //  4. Where agreement is strong the ink is solid with a soft edge. A lone
     //     touch beside it is a fainter, sprayed mark. Both are in Miró's Bleu II.
+    //  5. Ink darkens with agreement, on a fixed scale: one touch is a pale wash,
+    //     and each touch added on the same spot darkens it, up to full black.
     // Sizes are in cell widths. The picture is kept and only repainted when
     // the grid, the water or the canvas size changes.
     function makeInk(COLS, ROWS, seeds) {
@@ -1112,16 +1114,24 @@
         var from = new Int32Array(LW * LH);
         var peak = new Float32Array(COLS * ROWS), peak2 = new Float32Array(COLS * ROWS);
         var firm = new Float32Array(LW * LH);        // 0 = a faint, sprayed mark; 1 = solid ink
+        var tone = new Float32Array(LW * LH), tone2 = new Float32Array(LW * LH);   // touches standing behind the ink at each point
+        var up = new Int32Array(LW * LH);            // the way uphill from each point
         var wobX = new Float32Array(LW * LH), wobY = new Float32Array(LW * LH), wobbleKey = '';
         var NONE = -1e4;
-        // spread = REACH * height^EXP - DRY. A lone full-strength touch comes out about
-        // 2.2 cells in radius, close to the part of it that can be heard.
-        var REACH = 2.45, REACH_EXP = 0.94, DRY = 0.25;
-        var FLOOR = Math.pow(DRY / REACH, 1 / REACH_EXP); // height at which ink first takes
+        // Size is on a fixed scale, like darkness. A lone touch is always SIZE_ONE cells in
+        // radius, and each doubling of the touches on a spot adds SIZE_GROW, up to SIZE_MOST.
+        // A point below the top of its peak carries less, SIZE_FALL per halving: that keeps a
+        // blot round, and lets touches that land side by side widen it. Nothing shrinks as
+        // the canvas fills. Measured radius, in cells: one touch 2.0, two 2.4, four 2.7, eight 3.1.
+        var SIZE_ONE = 1.82, SIZE_GROW = 0.36, SIZE_FALL = 1.6, SIZE_MOST = 4;
         var JOIN = 0.55;                             // creases narrower than this fill in
         var FIRM_FROM = 0.08, FIRM_AT = 0.55;        // local peak (0..1) from sprayed to solid
         var SOFT_FIRM = 0.20, SOFT_FAINT = 0.16;     // half-width of the edge
         var ROUGH_FIRM = 0.13, ROUGH_FAINT = 0.48;   // how far the grain pushes the edge about
+        // A fixed scale of darkness: one touch is always this pale, and each touch added on
+        // the same spot darkens it, until INK_FULL of them are full black. It does not depend
+        // on what happens elsewhere on the canvas, so a mark never fades.
+        var INK_ONE = 0.30, INK_FULL = 8;
         var layer = document.createElement('canvas');
         var grain = null, grainKey = '';
         var key = '';
@@ -1189,20 +1199,41 @@
                     land[y * LW + x] = v < 0 ? 0 : v > 1 ? 1 : v;
                 }
             }
+            //    Which peak each point belongs to: it looks to its highest neighbour, and so on up to the top.
+            for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) {
+                i = y * LW + x; var best = i, bv = land[i];
+                for (var uy = y - 1; uy <= y + 1; uy++) { if (uy < 0 || uy >= LH) continue;
+                    for (var ux = x - 1; ux <= x + 1; ux++) { if (ux < 0 || ux >= LW) continue;
+                        var uq = uy * LW + ux; if (land[uq] > bv) { bv = land[uq]; best = uq; } } }
+                up[i] = best;
+            }
+            for (var pass = 0; pass < 9; pass++) for (i = 0; i < LW * LH; i++) up[i] = up[up[i]];
             // 2. how far each point above the water spreads its ink
             for (i = 0; i < LW * LH; i++) {
                 var n = land[i];
                 if (!(n > 0) || n < water) { own[i] = NONE; from[i] = -1; depth[i] = NONE; continue; }
-                var reach = n >= FLOOR ? REACH * Math.pow(n, REACH_EXP) - DRY : Math.log(n / FLOOR);
-                // one whole touch always leaves a mark, however tall the tallest peak has grown
-                var whole = (n * max - 0.30) / 0.65; whole = whole < 0 ? 0 : whole > 1 ? 1 : whole;
-                var least = whole > 0 ? -0.9 + 1.35 * whole * whole * (3 - 2 * whole) : NONE;
-                own[i] = reach > least ? reach : least;
+                var peakT = land[up[i]] * max, size = SIZE_ONE + SIZE_GROW * Math.log(peakT) / Math.LN2;
+                if (size > SIZE_MOST) size = SIZE_MOST;
+                own[i] = size - SIZE_FALL * Math.log(peakT / (n * max)) / Math.LN2;
                 if (own[i] < -4) { own[i] = NONE; from[i] = -1; depth[i] = NONE; continue; }
                 depth[i] = own[i]; from[i] = i;
             }
             // 3. spread it: depth(p) = the most any point q offers, own(q) - distance(p, q)
             spread(aspect);
+            //    and note how many touches stand behind each drop: the height of the peak its ink
+            //    belongs to, so a blot is one tone throughout and a neighbour keeps its own (softened
+            //    where they meet)
+            for (i = 0; i < LW * LH; i++) tone[i] = from[i] >= 0 ? land[up[from[i]]] * max : 0;
+            for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) {
+                var ta = 0, tn = 0;
+                for (var tx2 = x - 2; tx2 <= x + 2; tx2++) { if (tx2 < 0 || tx2 >= LW) continue; ta += tone[y * LW + tx2]; tn++; }
+                tone2[y * LW + x] = ta / tn;
+            }
+            for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) {
+                var tb2 = 0, tm = 0;
+                for (var ty2 = y - 2; ty2 <= y + 2; ty2++) { if (ty2 < 0 || ty2 >= LH) continue; tb2 += tone2[ty2 * LW + x]; tm++; }
+                tone[y * LW + x] = tb2 / tm;
+            }
             // 4. let neighbouring blots run together: fill the creases and pinholes
             //    narrower than JOIN, as wet ink would (grow by JOIN, then shrink back)
             //    Only the samples just outside the grown shape need to push back.
@@ -1324,6 +1355,11 @@
                         var a = 0.965 * e * e * (3 - 2 * e);
                         var h = (d + 0.6) / 0.6; h = h < 0 ? 0 : h > 1 ? 1 : h;   // a faint stain just outside the edge
                         a = 1 - (1 - a) * (1 - 0.14 * h * h);
+                        // darker the more touches stand behind this ink
+                        var nt = tone[j] + (tone[j + 1] - tone[j]) * fx, nb = tone[j + LW] + (tone[j + LW + 1] - tone[j + LW]) * fx;
+                        var touches = nt + (nb - nt) * fy;
+                        var dark = touches <= 1 ? INK_ONE : INK_ONE + (1 - INK_ONE) * Math.log(touches) / Math.log(INK_FULL);
+                        a *= dark > 1 ? 1 : dark;
                         px[o] = 8; px[o + 1] = 8; px[o + 2] = 12; px[o + 3] = (a * 255 + 0.5) | 0;
                     }
                 }
