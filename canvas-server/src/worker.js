@@ -334,6 +334,9 @@ export class Canvas extends DurableObject {
       if (!email) return send({ t: 'error', code: 'email', msg: 'Please enter an email address we can reach you at.' });
       const proof = typeof m.proof === 'string' && /^[0-9a-f]{64}$/.test(m.proof) ? m.proof : '';
       if (!proof) return send({ t: 'error', code: 'proof', msg: 'Something went wrong. Reload the page and try again.' });
+      // Fingerprints are public (they are in the manifest), so one copied from another
+      // co-author's line must not be accepted: a code stands for exactly one mark.
+      if (this.sql.exec(`SELECT 1 FROM contributors WHERE proof = ? AND NOT (sitting = ? AND cid = ?) LIMIT 1`, proof, this.sitting, a.cid).toArray().length) return send({ t: 'error', code: 'proof', msg: 'Something went wrong. Reload the page and try again.' });
       if (existing) {                  // same browser again, before touching: keep their place, allow corrections
         this.sql.exec(`UPDATE contributors SET name = ?, email = ?, proof = ? WHERE sitting = ? AND cid = ?`, name, email, proof, this.sitting, a.cid);
         return send({ t: 'joined', you: this.who(a.cid) });
