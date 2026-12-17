@@ -1158,6 +1158,9 @@
         .start-card button.look-btn { background: var(--cream-deep); color: var(--ink); box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 1px 2px rgba(0,0,0,0.18); }
         .join-small { font-size: 11px !important; line-height: 1.45 !important; color: var(--ink-mid); margin: 14px 0 0 !important; padding-top: 12px; border-top: 1px dashed rgba(0,0,0,0.18); }
         .join-small a { color: inherit; }
+        .terms-foot { display: block; margin-top: 8px; }
+        .terms-foot[hidden] { display: none; }
+        .manual-body .terms-version { font-size: 12px; color: var(--ink-mid); }
         #joinBtn { background: var(--ink); color: var(--te-yellow); }
         .join-card { max-height: calc(100vh - 32px); overflow-y: auto; }
         .embedded .join-card { max-height: none; }
@@ -1219,8 +1222,16 @@
             <div class="ctrl"><span class="k">Ring</span><span>The cyan ring on the canvas marks your own touch. It is dashed while you are still trying spots, and solid once locked in.</span></div>
 
             <h3>What this demonstrates</h3>
-            <p>The single-player <a href="miro.html">Miro</a> lets you scribble alone. Here the rule is one person, one touch, and the crowd is real. The canvas stays open for a sitting. When a sitting closes it is kept, with its date and the names of everyone who touched it, and a new one opens. Each sitting is one work with as many authors as it has touches, and the works are numbered in order: Standing Canvas No. 1, No. 2, and so on. The terms you agree to by joining are on the join card, and are kept with each finished work.</p>
+            <p>The single-player <a href="miro.html">Miro</a> lets you scribble alone. Here the rule is one person, one touch, and the crowd is real. The canvas stays open for a sitting. When a sitting closes it is kept, with its date and the names of everyone who touched it, and a new one opens. Each sitting is one work with as many authors as it has touches, and the works are numbered in order: Standing Canvas No. 1, No. 2, and so on. The terms you agree to by joining are on the join card and, in full, below. They are kept with each finished work.</p>
             <p>One touch per person is kept by your browser and is an honor system with a few guards on it.</p>
+
+            <h3 id="termsHead">The terms</h3>
+            <p id="manualTermsText">The terms for co-authors are shown here once the canvas has loaded.</p>
+            <div id="manualTermsMore" hidden>
+                <p><b>* Money</b></p>
+                <ol id="manualTermsList"></ol>
+            </div>
+            <p class="terms-version" id="manualTermsVersion" hidden></p>
         </div>
     </div>
 </div>
@@ -1244,7 +1255,7 @@
             <button id="startBtn">join as co-author</button>
             <button id="lookBtn" class="look-btn">just look</button>
         </div>
-        <p class="join-small" id="joinSmall"><span id="joinTerms">By joining, you agree that your touch contributes to a collectively authored work.</span> Your name and the place you touched are stored and shown publicly on this page. Your email is stored privately, is never shown, and is used only to contact you about this work.<span id="joinConfirmNote" hidden> We will send it one message with a link, through the mail service Resend. Following the link confirms the address, and your touch can then be locked in.</span></p>
+        <p class="join-small" id="joinSmall"><span id="joinTerms">By joining, you agree that your touch contributes to a collectively authored work.</span> Your name and the place you touched are stored and shown publicly on this page. Your email is stored privately, is never shown, and is used only to contact you about this work.<span id="joinConfirmNote" hidden> We will send it one message with a link, through the mail service Resend. Following the link confirms the address, and your touch can then be locked in.</span><span class="terms-foot" id="joinFoot" hidden><span id="joinFootText"></span> <a href="#termsHead" id="termsLink">Read the terms in full</a>.</span></p>
     </div>
 </div>
 
@@ -1939,9 +1950,22 @@
     var confirmOn = false;     // the canvas wants the email confirmed before a touch is locked in
     var workName = 'Standing Canvas';   // this sitting's work: "Standing Canvas No. 1"
     var termsV = null, termsText = '';  // the terms on the join card, as the canvas sent them
+    var termsNote = '', termsMore = []; // its footnote, and the part the manual carries in full
     function unconfirmed() { return !!(confirmOn && you && !you.touched && !you.verified); }
     // Someone who joined before there were terms, and has not locked a touch in, is shown them first.
-    function needsTerms() { return !!(termsV && you && !you.touched && !you.terms); }
+    function needsTerms() { return !!(termsV && you && !you.touched && you.terms !== termsV); }
+    // The terms as the canvas sent them: on the join card, with its footnote, and in full in the manual.
+    function showTerms() {
+        document.getElementById('joinTerms').textContent = termsText;
+        document.getElementById('joinFoot').hidden = !termsNote;
+        document.getElementById('joinFootText').textContent = '* ' + termsNote;
+        document.getElementById('manualTermsText').textContent = termsText;
+        var list = document.getElementById('manualTermsList'); list.textContent = '';
+        termsMore.forEach(function(c) { var li = document.createElement('li'); li.textContent = c; list.appendChild(li); });
+        document.getElementById('manualTermsMore').hidden = !termsMore.length;
+        var ver = document.getElementById('manualTermsVersion'); ver.hidden = false;
+        ver.textContent = 'This is version ' + termsV + ' of the terms. The version you agree to is kept beside your name and printed on your receipt.';
+    }
     var lockTimer = null;
     function tryTouch(col, row) {
         if (viewOnly) { say('CLOSED', 'this sitting is finished'); return; }
@@ -2733,7 +2757,7 @@
         if (!viewOnly) serverV = s.v || 0;
         if (s.sitting !== sittingNo) { sittingNo = s.sitting; names = []; oldestSeen = null; if (!viewOnly) loadNames(false); }
         workName = s.work || ('Standing Canvas No. ' + s.sitting);
-        if (s.terms && s.terms.text && !viewOnly) { termsV = s.terms.v; termsText = s.terms.text; document.getElementById('joinTerms').textContent = termsText; }
+        if (s.terms && s.terms.text && !viewOnly) { termsV = s.terms.v; termsText = s.terms.text; termsNote = s.terms.note || ''; termsMore = s.terms.more || []; showTerms(); }
         var bits = ['no. ' + s.sitting];
         if (s.title) bits.unshift(s.title);
         if (s.closedAt) bits.push(fmtDate(s.openedAt) + ' to ' + fmtDate(s.closedAt)); else if (s.openedAt) bits.push('open since ' + fmtDate(s.openedAt));
@@ -2863,7 +2887,7 @@
             joinStatement.textContent = you.touched
                 ? 'Welcome back, ' + you.name + '. Your touch is on the canvas, ringed in cyan.'
                 : needsTerms()
-                ? 'Welcome back, ' + you.name + '. Since you joined, the terms for co-authors have been written down. They are below: please read them before you lock in your touch.'
+                ? 'Welcome back, ' + you.name + '. Since you joined, the terms for co-authors have been ' + (you.terms ? 'updated' : 'written down') + '. They are below: please read them before you lock in your touch.'
                 : unconfirmed()
                 ? 'Welcome back, ' + you.name + '. Your email' + (you.emailHint ? ' (' + you.emailHint + ')' : '') + ' still needs confirming: follow the link we sent, or press RESEND on the canvas. You can try spots in the meantime.'
                 : 'Welcome back, ' + you.name + '. You have joined but not yet locked in a touch. Try as many spots as you like, then lock one in.';
@@ -2958,7 +2982,11 @@
             'SHA-256 fingerprint), which stands beside your name in the public record',
             'of the work. Whoever can produce the code is taken to be this co-author.', ''];
         // the terms this person was shown when they joined, if there were terms by then
-        if (you.terms && termsText && you.terms === termsV) lines = lines.concat(['The terms you agreed to when you joined (version ' + you.terms + '):', ''], wrapText(termsText, 72), ['']);
+        var t = you.agreed || (you.terms === termsV ? { text: termsText, more: termsMore } : null);
+        if (you.terms && t && t.text) {
+            lines = lines.concat(['The terms you agreed to (version ' + you.terms + '):', ''], wrapText(t.text, 72), ['']);
+            if (t.more && t.more.length) { lines.push('* Money', ''); t.more.forEach(function(c, i) { lines = lines.concat(wrapText((i + 1) + '. ' + c, 72), ['']); }); }
+        }
         return lines.join('\r\n');
     }
     document.getElementById('copyCodeBtn').addEventListener('click', function() {
@@ -3070,6 +3098,11 @@
         document.body.style.overflow = '';
     }
     if (manualToggle) manualToggle.addEventListener('click', openManual);
+    // the footnote on the join card opens the manual at the terms
+    document.getElementById('termsLink').addEventListener('click', function(e) {
+        e.preventDefault(); openManual();
+        var h = document.getElementById('termsHead'); if (h && h.scrollIntoView) h.scrollIntoView();
+    });
     if (manualClose) manualClose.addEventListener('click', closeManual);
     if (manualOverlay) {
         manualOverlay.addEventListener('click', function(e) {

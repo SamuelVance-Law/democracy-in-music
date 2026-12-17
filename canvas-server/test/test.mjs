@@ -31,7 +31,7 @@ const proofOf = async code => Array.from(new Uint8Array(await crypto.subtle.dige
 const mail = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '.').slice(0, 30) + '@example.org';
 async function joined(name, id = cid(), email = mail(name)) {
   const c = await open(id); c.code = newCode();
-  c.send({ t: 'join', cid: id, name, email, proof: await proofOf(c.code), terms: 1 }); c.you = (await c.next('joined')).you; return c;
+  c.send({ t: 'join', cid: id, name, email, proof: await proofOf(c.code), terms: 2 }); c.you = (await c.next('joined')).you; return c;
 }
 const keeper = p => fetch(BASE + '/admin/' + p, { headers: { Authorization: 'Bearer ' + KEY } }).then(r => r.json());
 
@@ -44,20 +44,23 @@ await t('touching before joining is refused', async () => { const c = await open
 await t('an empty name is refused', async () => { const id = cid(); const c = await open(id); c.send({ t: 'join', cid: id, name: '   ' }); eq((await c.next('error')).code, 'name'); c.close(); });
 await t('the server says that joining needs an email and the terms', async () => { eq((await get('/state')).v, 3); });
 await t('the work has a name and number, and the terms name it and the keeper', async () => {
-  const s = await get('/state'); eq(s.work, 'Standing Canvas No. ' + s.sitting); eq(s.terms.v, 1);
-  for (const part of ['co-authors of ' + s.work, 'non-commercially', 'the keeper, Samuel Vance-Law or a successor he names', 'divided equally']) eq(s.terms.text.includes(part), true, 'terms mention: ' + part); });
+  const s = await get('/state'); eq(s.work, 'Standing Canvas No. ' + s.sitting); eq(s.terms.v, 2);
+  for (const part of ['co-authors of ' + s.work, 'non-commercially', 'the keeper, Samuel Vance-Law or a successor he names', 'Any money* it brings is divided equally']) eq(s.terms.text.includes(part), true, 'terms mention: ' + part); });
+await t('the terms say what money means: a footnote for the join card, and the full part for the manual', async () => {
+  const s = await get('/state'); eq(s.terms.note.includes('the manual') && s.terms.note.includes('part of what you agree to'), true, 'footnote'); eq(s.terms.more.length, 5);
+  const all = s.terms.more.join(' '); for (const part of ['actually received for commercial use of ' + s.work, 'after the direct costs', 'The keeper takes no fee', 'responsible for any tax on their own share', 'worth more than it costs to send', 'within two years']) eq(all.includes(part), true, 'full terms mention: ' + part); });
 await t('nobody joins without the terms the page showed: a page from before there were terms is told to reload', async () => {
   const id = cid(); const c = await open(id); const proof = await proofOf(newCode());
-  for (const terms of [undefined, 0, 2, '1', null]) { c.send({ t: 'join', cid: id, name: 'No Terms', email: 'nt@example.org', proof, terms }); eq((await c.next('error')).code, 'old-page'); }
+  for (const terms of [undefined, 0, 1, 3, '2', null]) { c.send({ t: 'join', cid: id, name: 'No Terms', email: 'nt@example.org', proof, terms }); eq((await c.next('error')).code, 'old-page'); }
   eq((await get('/state')).authors, 0); c.close(); });
 await t('a page from before emails were asked for is told to reload, and nobody is added', async () => { const id = cid(); const c = await open(id); c.send({ t: 'join', cid: id, name: 'Old Page' }); eq((await c.next('error')).code, 'old-page'); eq((await get('/state')).authors, 0); c.close(); });
 await t('a missing or malformed email is refused', async () => {
   const id = cid(); const c = await open(id); const proof = await proofOf(newCode());
-  for (const email of ['', '   ', 'nobody', 'a@b', 'a b@c.de', '@c.de', 'a@c.d', 'x'.repeat(250) + '@c.de', 42]) { c.send({ t: 'join', cid: id, name: 'No Mail', email, proof, terms: 1 }); eq((await c.next('error')).code, 'email', JSON.stringify(email)); }
+  for (const email of ['', '   ', 'nobody', 'a@b', 'a b@c.de', '@c.de', 'a@c.d', 'x'.repeat(250) + '@c.de', 42]) { c.send({ t: 'join', cid: id, name: 'No Mail', email, proof, terms: 2 }); eq((await c.next('error')).code, 'email', JSON.stringify(email)); }
   eq((await get('/state')).authors, 0); c.close(); });
 await t('a join without a proper claim-code fingerprint is refused', async () => {
   const id = cid(); const c = await open(id);
-  for (const proof of ['', 'abc', 'Z'.repeat(64), 7]) { c.send({ t: 'join', cid: id, name: 'No Proof', email: 'np@example.org', proof, terms: 1 }); eq((await c.next('error')).code, 'proof'); }
+  for (const proof of ['', 'abc', 'Z'.repeat(64), 7]) { c.send({ t: 'join', cid: id, name: 'No Proof', email: 'np@example.org', proof, terms: 2 }); eq((await c.next('error')).code, 'proof'); }
   eq((await get('/state')).authors, 0); c.close(); });
 await t('names are tidied and cut to 60 characters', async () => { const c = await joined('  Ada\u0007   Lovelace ' + 'x'.repeat(200)); eq(c.you.name.length, 60); eq(c.you.name.startsWith('Ada Lovelace'), true, 'tidied'); c.close(); });
 let oneId;
@@ -88,7 +91,7 @@ await t('the public manifest carries each fingerprint, so a kept copy can settle
   eq(me.proof, await proofOf(oneCode)); eq('email' in me, false, 'no email key'); });
 await t('a fingerprint copied from the public manifest is refused, in this sitting or a later one', async () => {
   const stolen = (await get('/export/manifest')).contributors.find(x => x.name === 'Private Person').proof;
-  const id = cid(); const c = await open(id); c.send({ t: 'join', cid: id, name: 'Copycat', email: 'copy@example.org', proof: stolen, terms: 1 }); eq((await c.next('error')).code, 'proof');
+  const id = cid(); const c = await open(id); c.send({ t: 'join', cid: id, name: 'Copycat', email: 'copy@example.org', proof: stolen, terms: 2 }); eq((await c.next('error')).code, 'proof');
   eq((await get('/registry')).names.some(n => n.name === 'Copycat'), false, 'not added'); eq((await admin('verify', { code: oneCode })).match.name, 'Private Person', 'the code still means one person'); c.close(); });
 await t('before touching, the same browser may correct its name and email; after touching they are settled', async () => {
   const id = cid(); const c = await joined('Typo Persn', id, 'typo@exmaple.org');
@@ -113,29 +116,29 @@ await t('removing a name takes their touch out of the terrain', async () => {
   eq((await keeper('contacts')).contacts.some(x => x.name === 'Leaver'), false, 'their email goes too'); eq((await admin('verify', { code: c.code })).match, null, 'and their code'); c.close(); });
 await t('the registry pages newest first', async () => { const r = await get('/registry?limit=2'); eq(r.names.length, 2); eq(r.more, true); const r2 = await get('/registry?limit=2&before=' + encodeURIComponent(r.names[1].joinedAt)); eq(r2.names.some(n => n.id === r.names[0].id || n.id === r.names[1].id), false, 'no overlap'); });
 await t('agreeing again changes nothing for someone who has already agreed, and a wrong version is ignored', async () => {
-  const c = await joined('Agrees'); c.send({ t: 'agree', terms: 7 }); c.send({ t: 'agree', terms: 1 }); eq((await c.next('agreed')).you.terms, 1);
+  const c = await joined('Agrees'); c.send({ t: 'agree', terms: 7 }); c.send({ t: 'agree', terms: 1 }); c.send({ t: 'agree', terms: 2 }); const y = (await c.next('agreed')).you; eq(y.terms, 2); eq(y.agreed, undefined, 'no earlier version to show');
   c.send({ t: 'touch', col: 50, row: 20 }); eq((await c.next('placed')).col, 50); c.close(); });
 await t('the manifest, the credits and the keeper list carry the name of the work and the terms each person agreed to', async () => {
   const st = await get('/state'); const m = await get('/export/manifest'); const work = 'Standing Canvas No. ' + st.sitting;
-  eq(m.session.work, work); eq(m.statement.startsWith(work + ' was collectively created by'), true); eq(m.terms.version, 1); eq(m.terms.text, st.terms.text);
-  eq(m.contributors.length > 0 && m.contributors.every(c => c.terms === 1), true, 'every line has the terms version');
+  eq(m.session.work, work); eq(m.statement.startsWith(work + ' was collectively created by'), true); eq(m.terms.versions.length, 1); eq(m.terms.versions[0].version, 2); eq(m.terms.versions[0].text, st.terms.text); eq(m.terms.versions[0].more.length, 5);
+  eq(m.contributors.length > 0 && m.contributors.every(c => c.terms === 2), true, 'every line has the terms version');
   const credits = await (await fetch(BASE + '/export/credits')).text(); eq(credits.split('\n')[0].startsWith(work), true, 'credits: ' + credits.split('\n')[0]);
-  eq((await keeper('contacts')).contacts.every(c => c.terms === 1), true, 'keeper list');
-  const me = await open(oneId); eq(me.state.you.terms, 1); me.close(); });
+  eq((await keeper('contacts')).contacts.every(c => c.terms === 2), true, 'keeper list');
+  const me = await open(oneId); eq(me.state.you.terms, 2); me.close(); });
 await t('closing archives the sitting and opens an empty one where everyone may touch again', async () => {
   const before = await get('/state'); const r = await admin('close'); eq(r.closed, before.sitting);
   const now = await get('/state'); eq(now.sitting, before.sitting + 1); eq(now.touches, 0); eq(now.authors, 0);
   const old = await get('/sitting/' + before.sitting); eq(old.grid, before.grid, 'archived terrain'); eq(old.title, 'First Sitting'); eq(old.names.includes('One'), true, 'archived names');
   const kept = await get('/export/manifest?sitting=' + before.sitting); eq(kept.session.sitting, before.sitting); eq(kept.session.closedAt !== null, true); eq(kept.contributors.some(x => x.name === 'Private Person' && x.col === 30), true, 'closed manifest');
   eq((await keeper('contacts?sitting=' + before.sitting)).contacts.some(x => x.email === 'Secret.Address@Example.org'), true, 'closed contacts'); eq((await admin('verify', { code: oneCode })).match.sitting, before.sitting, 'code still good after closing');
-  const thief = cid(); const w = await open(thief); w.send({ t: 'join', cid: thief, name: 'Copycat', email: 'copy@example.org', proof: await proofOf(oneCode), terms: 1 }); eq((await w.next('error')).code, 'proof', 'copied into a later sitting'); w.close();
+  const thief = cid(); const w = await open(thief); w.send({ t: 'join', cid: thief, name: 'Copycat', email: 'copy@example.org', proof: await proofOf(oneCode), terms: 2 }); eq((await w.next('error')).code, 'proof', 'copied into a later sitting'); w.close();
   const c = await joined('One', oneId); eq(c.you.touched, false); c.send({ t: 'touch', col: 1, row: 1 }); await c.next('placed'); c.close(); });
 await t(LOAD + ' people join at once from one network: the hourly limit holds and the rest each place one touch', async () => {
   // Everyone here shares one address, so the limit (40 an hour unless JOINS_PER_HOUR is set) applies.
   const t0 = Date.now(); const cs = [];
   for (let i = 0; i < LOAD; i += 25) cs.push(...await Promise.all(Array.from({ length: Math.min(25, LOAD - i) }, (_, k) => open(cid()))));
   const before = (await get('/state')).touches; let ok = 0, limited = 0;
-  await Promise.all(cs.map(async (c, i) => { c.send({ t: 'join', cid: c.id, name: 'Person ' + i, email: 'person' + i + '@example.org', proof: await proofOf(newCode()), terms: 1 }); const r = await Promise.race([c.next('joined', 15000).then(() => 'j'), c.next('error', 15000).then(e => e.code)]); if (r !== 'j') { limited++; return; } c.send({ t: 'touch', col: (i * 7) % 64, row: (i * 5) % 24 }); await c.next('placed', 15000); ok++; }));
+  await Promise.all(cs.map(async (c, i) => { c.send({ t: 'join', cid: c.id, name: 'Person ' + i, email: 'person' + i + '@example.org', proof: await proofOf(newCode()), terms: 2 }); const r = await Promise.race([c.next('joined', 15000).then(() => 'j'), c.next('error', 15000).then(e => e.code)]); if (r !== 'j') { limited++; return; } c.send({ t: 'touch', col: (i * 7) % 64, row: (i * 5) % 24 }); await c.next('placed', 15000); ok++; }));
   const s = await get('/state'); eq(s.touches, before + ok, 'touch count'); eq(ok + limited, LOAD);
   console.log('       ' + ok + ' placed, ' + limited + ' held back by the per-network hourly limit, in ' + (Date.now() - t0) + ' ms');
   if (ok < 30) throw new Error('too few got through'); cs.forEach(c => c.close()); });

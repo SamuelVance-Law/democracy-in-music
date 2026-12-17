@@ -46,7 +46,7 @@ const proof = async () => Array.from(new Uint8Array(await crypto.subtle.digest('
 // Join, and wait for word of what became of the confirmation email (none is sent to someone already known).
 async function joined(name, email, id = cid(), expectMail = true) {
   const c = await open(id);
-  c.send({ t: 'join', cid: id, name, email, proof: await proof(), terms: 1 });
+  c.send({ t: 'join', cid: id, name, email, proof: await proof(), terms: 2 });
   c.you = (await c.next('joined')).you;
   if (expectMail && !c.you.verified) c.mail = await c.next('mail');
   return c;
@@ -107,7 +107,7 @@ await t('resend does nothing for someone already confirmed', async () => { bob.s
 await t('correcting the email before confirming sends a link to the new address, and the old link dies', async () => {
   const c = await joined('Typo', 'carol@exmaple.org'); const old = tokenIn(mailsTo('carol@exmaple.org')[0]);
   await sleep(1700);
-  c.send({ t: 'join', cid: c.id, name: 'Typo', email: 'carol@example.org', proof: await proof(), terms: 1 }); await c.next('joined'); eq((await c.next('mail')).ok, true);
+  c.send({ t: 'join', cid: c.id, name: 'Typo', email: 'carol@example.org', proof: await proof(), terms: 2 }); await c.next('joined'); eq((await c.next('mail')).ok, true);
   eq(mailsTo('carol@example.org').length, 1); eq((await confirm(old)).ok, false);
   eq((await confirm(tokenIn(mailsTo('carol@example.org')[0]))).ok, true); eq((await c.next('verified')).you.emailHint, 'c\u2022\u2022\u2022@example.org'); c.close(); });
 

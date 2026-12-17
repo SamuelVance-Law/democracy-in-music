@@ -30,8 +30,26 @@ const JOIN_VERSION = 3;                // 2: joining needs an email and a claim-
 // to by joining; the version they saw is kept with their name. Change the text only
 // together with TERMS_VERSION, so that the record of who agreed to what stays true.
 const WORK = n => 'Standing Canvas No. ' + n;
-const TERMS_VERSION = 1;
-const TERMS = n => `By joining, you become one of the co-authors of ${WORK(n)}. Anyone may share and reuse the finished work non-commercially, with credit to "the co-authors of ${WORK(n)}". Commercial use needs the agreement of the keeper, Samuel Vance-Law or a successor he names, given on behalf of all co-authors. Any money it brings is divided equally among the co-authors of that work.`;
+const TERMS_VERSION = 2;               // 2: says what "money" means and how it is shared
+const TERMS_HEAD = n => `By joining, you become one of the co-authors of ${WORK(n)}. Anyone may share and reuse the finished work non-commercially, with credit to "the co-authors of ${WORK(n)}". Commercial use needs the agreement of the keeper, Samuel Vance-Law or a successor he names, given on behalf of all co-authors.`;
+// Every version anyone could have agreed to stays here, word for word. "text" is what the
+// join card shows; "note" is its footnote; "more" is the part the manual carries in full.
+const TERMS_BY_VERSION = {
+  1: n => ({ text: `${TERMS_HEAD(n)} Any money it brings is divided equally among the co-authors of that work.` }),
+  2: n => ({
+    text: `${TERMS_HEAD(n)} Any money* it brings is divided equally among the co-authors of that work.`,
+    note: 'What counts as money, and how it is shared, is set out in the manual under "The terms". It is part of what you agree to.',
+    more: [
+      `Money means what is actually received for commercial use of ${WORK(n)}, after the direct costs of collecting it and paying it out: payment and transfer fees, and any tax the keeper must pay on receiving it.`,
+      'The keeper takes no fee. A keeper who is also a co-author gets one share, the same as everyone else.',
+      'What is left is divided equally among the co-authors. Each co-author is responsible for any tax on their own share.',
+      'A share is paid once it is worth more than it costs to send. Until then the keeper holds it for that co-author.',
+      'The keeper writes to each co-author at the email they joined with. A share not claimed within two years of that message is divided among the other co-authors.'
+    ]
+  })
+};
+const termsOf = (v, n) => { const f = TERMS_BY_VERSION[v]; if (!f) return null; const t = f(n); return { v, text: t.text, note: t.note || '', more: t.more || [] }; };
+const TERMS = n => termsOf(TERMS_VERSION, n);
 const MAIL_API = 'https://api.resend.com/emails';
 const MAIL_FROM = 'Democracy in Music <canvas@democracyinmusic.com>';
 const SITE_URL = 'https://democracyinmusic.com';
@@ -187,7 +205,7 @@ export class Canvas extends DurableObject {
       touches: this.touches, authors: this.authors,
       sitting: this.sitting, title: this.title, openedAt: this.openedAt, locked: this.locked,
       v: JOIN_VERSION, confirm: this.mailOn(),
-      work: WORK(this.sitting), terms: { v: TERMS_VERSION, text: TERMS(this.sitting) }
+      work: WORK(this.sitting), terms: TERMS(this.sitting)
     };
   }
   mailOn() { return !!this.env.RESEND_API_KEY; }
@@ -196,6 +214,7 @@ export class Canvas extends DurableObject {
     const r = this.sql.exec(`SELECT name, col, row, touched_at AS at, email, verified, terms FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, cid).toArray()[0];
     if (!r) return null;
     const you = { name: r.name, touched: r.col !== null, col: r.col, row: r.row, at: r.at, terms: r.terms || null };
+    if (r.terms && r.terms !== TERMS_VERSION) you.agreed = termsOf(r.terms, this.sitting);   // an earlier version: its own words, for their receipt
     if (this.mailOn()) { you.verified = r.verified === 1 || r.col !== null; you.emailHint = emailHint(r.email); }
     return you;
   }
@@ -328,11 +347,14 @@ export class Canvas extends DurableObject {
     const s = this.sittingRecord(url);
     if (!s) return json({ error: 'not found' }, 404);
     const list = this.sql.exec(`SELECT name, joined_at AS joinedAt, col, row, touched_at AS touchedAt, proof, terms FROM contributors WHERE sitting = ? ORDER BY joined_at`, s.no).toArray();
+    // Every version of the terms that someone on this work agreed to, and the current one while the work is open.
+    const versions = [...new Set(list.map(c => c.terms).filter(Boolean).concat(s.closedAt ? [] : [TERMS_VERSION]))].sort((x, y) => x - y)
+      .map(v => termsOf(v, s.no)).filter(Boolean).map(t => ({ version: t.v, text: t.text, footnote: t.note, more: t.more }));
     return json({
       session: { sitting: s.no, work: WORK(s.no), title: s.title || WORK(s.no), openedAt: s.openedAt, closedAt: s.closedAt, exportedAt: new Date().toISOString(), totalContributors: list.length, totalTouches: s.touches },
       contributors: list,
       statement: `${WORK(s.no)} was collectively created by ${list.length} participants. Each contributor listed placed one touch on a shared canvas. All contributors are co-authors of this work.`,
-      terms: { version: TERMS_VERSION, text: TERMS(s.no), note: 'Each co-author\'s line carries the version of the terms they were shown when they joined, or null if they joined before there were terms.' },
+      terms: { versions, note: 'Each co-author\'s line carries the version of the terms they agreed to, or null if they joined before there were terms. "more" is the part of a version that the manual carries in full.' },
       proof: 'Each "proof" is the SHA-256 of the text "dim-canvas:" followed by that co-author\'s claim code, in capitals with the dashes taken out. Only the co-author holds the code.',
       grid: { cols: COLS, rows: ROWS, data: Array.from(s.grid) }
     }, 200, { 'Content-Disposition': `attachment; filename="miro-sitting-${s.no}.json"` });
@@ -477,11 +499,11 @@ export class Canvas extends DurableObject {
       if (this.mailOn() && !verified) send({ t: 'mail', ...(await this.sendConfirmation(a.cid)) });
       return;
     }
-    if (m.t === 'agree') {             // someone who joined before there were terms has now been shown them
+    if (m.t === 'agree') {             // someone who joined before these terms has now been shown them
       ws.serializeAttachment(a);
       const me = this.who(a.cid);
       if (!me || m.terms !== TERMS_VERSION) return;
-      if (!me.touched && !me.terms) this.sql.exec(`UPDATE contributors SET terms = ? WHERE sitting = ? AND cid = ?`, TERMS_VERSION, this.sitting, a.cid);
+      if (!me.touched && me.terms !== TERMS_VERSION) this.sql.exec(`UPDATE contributors SET terms = ? WHERE sitting = ? AND cid = ?`, TERMS_VERSION, this.sitting, a.cid);
       return send({ t: 'agreed', you: this.who(a.cid) });
     }
     if (m.t === 'resend') {            // the confirmation email, once more
@@ -497,7 +519,7 @@ export class Canvas extends DurableObject {
       const me = this.who(a.cid);
       if (!me) return send({ t: 'error', code: 'not-joined', msg: 'Join with your name first.' });
       if (me.touched) return send({ t: 'error', code: 'touched', msg: 'You have already placed your touch.' });
-      if (!me.terms) return send({ t: 'error', code: 'terms', msg: 'Reload the page and read the terms before you lock in a touch.' });
+      if (me.terms !== TERMS_VERSION) return send({ t: 'error', code: 'terms', msg: 'Reload the page and read the terms before you lock in a touch.' });
       if (this.mailOn()) {
         if (!me.verified) return send({ t: 'error', code: 'unconfirmed', msg: 'Confirm your email first. We sent you a link.' });
         const mine = this.sql.exec(`SELECT ekey FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, a.cid).one().ekey;

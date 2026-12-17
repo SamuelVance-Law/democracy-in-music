@@ -38,13 +38,15 @@ A sitting lasts until you close it. There is no timer.
 
 Each sitting makes one work. The works are numbered in order: Standing Canvas No. 1, No. 2, and so on. The number is the sitting's number, and a title given on the keeper page is added to it, not put in its place.
 
-The join card shows the terms a person agrees to by joining. They come from the server (`TERMS` in `src/worker.js`), so the page, the manifest and the record always carry the same text:
+The join card shows the terms a person agrees to by joining. They come from the server (`TERMS_BY_VERSION` in `src/worker.js`), so the page, the manifest and the record always carry the same text:
 
-> By joining, you become one of the co-authors of Standing Canvas No. 1. Anyone may share and reuse the finished work non-commercially, with credit to "the co-authors of Standing Canvas No. 1". Commercial use needs the agreement of the keeper, Samuel Vance-Law or a successor he names, given on behalf of all co-authors. Any money it brings is divided equally among the co-authors of that work.
+> By joining, you become one of the co-authors of Standing Canvas No. 1. Anyone may share and reuse the finished work non-commercially, with credit to "the co-authors of Standing Canvas No. 1". Commercial use needs the agreement of the keeper, Samuel Vance-Law or a successor he names, given on behalf of all co-authors. Any money* it brings is divided equally among the co-authors of that work.
 
 - The version of the terms a person was shown is kept with their name. It is in the manifest, in the keeper's contact list, and on their receipt.
 - A page loaded before there were terms cannot join: it is told to reload, so nobody joins without having seen them.
-- To change the terms, change the text and raise `TERMS_VERSION` together. People who joined under an earlier version keep that version on their line.
+- The join card carries the short text, with a footnote on the word "money". The manual carries the rest under "The terms": what counts as money, that the keeper takes no fee, tax, small shares and unclaimed shares. Both come from the server and both are part of what a person agrees to.
+- To change the terms, add a new entry to `TERMS_BY_VERSION` and raise `TERMS_VERSION`. Never edit an entry that is already there: every version anyone could have agreed to must stay word for word.
+- Someone who has agreed to an earlier version but not yet locked in a touch is shown the current terms and must agree to them first. Someone whose touch is already locked in keeps the version they agreed to; their receipt prints that version's words, and the manifest lists every version that someone on the work agreed to.
 - Anyone who joined before there were terms has no version on their line. The contact list says so, and they would need to agree some other way.
 
 These terms were not written by a lawyer. Have one read them before anything rests on them.
