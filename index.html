@@ -1118,10 +1118,12 @@
         var up = new Int32Array(LW * LH);            // the way uphill from each point
         var wobX = new Float32Array(LW * LH), wobY = new Float32Array(LW * LH), wobbleKey = '';
         var NONE = -1e4;
-        // spread = REACH * height^EXP - DRY. A lone full-strength touch comes out about
-        // 2.2 cells in radius, close to the part of it that can be heard.
-        var REACH = 2.45, REACH_EXP = 0.94, DRY = 0.25;
-        var FLOOR = Math.pow(DRY / REACH, 1 / REACH_EXP); // height at which ink first takes
+        // Size is on a fixed scale, like darkness. A lone touch is always SIZE_ONE cells in
+        // radius, and each doubling of the touches on a spot adds SIZE_GROW, up to SIZE_MOST.
+        // A point below the top of its peak carries less, SIZE_FALL per halving: that keeps a
+        // blot round, and lets touches that land side by side widen it. Nothing shrinks as
+        // the canvas fills. Measured radius, in cells: one touch 1.6, two 2.0, four 2.3, eight 2.7.
+        var SIZE_ONE = 1.42, SIZE_GROW = 0.36, SIZE_FALL = 1.6, SIZE_MOST = 4;
         var JOIN = 0.55;                             // creases narrower than this fill in
         var FIRM_FROM = 0.08, FIRM_AT = 0.55;        // local peak (0..1) from sprayed to solid
         var SOFT_FIRM = 0.20, SOFT_FAINT = 0.16;     // half-width of the edge
@@ -1197,23 +1199,7 @@
                     land[y * LW + x] = v < 0 ? 0 : v > 1 ? 1 : v;
                 }
             }
-            // 2. how far each point above the water spreads its ink
-            for (i = 0; i < LW * LH; i++) {
-                var n = land[i];
-                if (!(n > 0) || n < water) { own[i] = NONE; from[i] = -1; depth[i] = NONE; continue; }
-                var reach = n >= FLOOR ? REACH * Math.pow(n, REACH_EXP) - DRY : Math.log(n / FLOOR);
-                // one whole touch always leaves a mark, however tall the tallest peak has grown
-                var whole = (n * max - 0.30) / 0.65; whole = whole < 0 ? 0 : whole > 1 ? 1 : whole;
-                var least = whole > 0 ? -0.9 + 1.35 * whole * whole * (3 - 2 * whole) : NONE;
-                own[i] = reach > least ? reach : least;
-                if (own[i] < -4) { own[i] = NONE; from[i] = -1; depth[i] = NONE; continue; }
-                depth[i] = own[i]; from[i] = i;
-            }
-            // 3. spread it: depth(p) = the most any point q offers, own(q) - distance(p, q)
-            spread(aspect);
-            //    and note how many touches stand behind each drop: the height of the peak its ink
-            //    belongs to, so a blot is one tone throughout and a neighbour keeps its own (softened
-            //    where they meet). Each point looks to its highest neighbour, and so on up to the top.
+            //    Which peak each point belongs to: it looks to its highest neighbour, and so on up to the top.
             for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) {
                 i = y * LW + x; var best = i, bv = land[i];
                 for (var uy = y - 1; uy <= y + 1; uy++) { if (uy < 0 || uy >= LH) continue;
@@ -1222,6 +1208,21 @@
                 up[i] = best;
             }
             for (var pass = 0; pass < 9; pass++) for (i = 0; i < LW * LH; i++) up[i] = up[up[i]];
+            // 2. how far each point above the water spreads its ink
+            for (i = 0; i < LW * LH; i++) {
+                var n = land[i];
+                if (!(n > 0) || n < water) { own[i] = NONE; from[i] = -1; depth[i] = NONE; continue; }
+                var peakT = land[up[i]] * max, size = SIZE_ONE + SIZE_GROW * Math.log(peakT) / Math.LN2;
+                if (size > SIZE_MOST) size = SIZE_MOST;
+                own[i] = size - SIZE_FALL * Math.log(peakT / (n * max)) / Math.LN2;
+                if (own[i] < -4) { own[i] = NONE; from[i] = -1; depth[i] = NONE; continue; }
+                depth[i] = own[i]; from[i] = i;
+            }
+            // 3. spread it: depth(p) = the most any point q offers, own(q) - distance(p, q)
+            spread(aspect);
+            //    and note how many touches stand behind each drop: the height of the peak its ink
+            //    belongs to, so a blot is one tone throughout and a neighbour keeps its own (softened
+            //    where they meet)
             for (i = 0; i < LW * LH; i++) tone[i] = from[i] >= 0 ? land[up[from[i]]] * max : 0;
             for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) {
                 var ta = 0, tn = 0;
