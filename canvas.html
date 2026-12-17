@@ -1206,7 +1206,7 @@
 
             <h3>How to play</h3>
             <ol>
-                <li>Join with your name and your email. The name is added to the registry of co-authors. The email is kept private and is only for reaching you about the work.</li>
+                <li>Join with your name and your email. Your name goes on the registry of co-authors when you lock in your touch. The email is kept private and is only for reaching you about the work.</li>
                 <li>We send a link to your email. Follow it to confirm the address. You can try spots while you wait, but locking one in needs the confirmation.</li>
                 <li>Tap the canvas to try a spot. You hear its note, and <b>SCAN</b> plays the whole canvas with your mark in it. Tap somewhere else to move it. Nobody else sees it yet.</li>
                 <li>When it sounds right, press <b>LOCK IT IN</b>. That is your vote on where sound should go, and it cannot be moved afterwards.</li>
@@ -2776,7 +2776,7 @@
         if (!names.length) { var e = document.createElement('div'); e.className = 'name-empty'; e.textContent = viewOnly ? 'No names were kept.' : 'Nobody yet. Be the first.'; nameList.appendChild(e); return; }
         names.forEach(function(n) {
             var d = document.createElement('div');
-            d.className = 'name-row' + (you && n.name === you.name && n.mine ? ' me' : '') + (n.touched === 0 ? ' pending' : '');
+            d.className = 'name-row' + (you && (you.id ? n.id === you.id : n.name === you.name && n.mine) ? ' me' : '') + (n.touched === 0 ? ' pending' : '');
             d.textContent = n.name;
             nameList.appendChild(d);
         });
@@ -2787,8 +2787,9 @@
         fetch(url).then(function(r) { return r.json(); }).then(function(d) {
             var have = {}; names.forEach(function(n) { have[n.id] = 1; });
             d.names.forEach(function(n) { if (!have[n.id]) names.push(n); });
-            names.sort(function(a, b) { return a.joinedAt < b.joinedAt ? 1 : -1; });
-            if (names.length) oldestSeen = names[names.length - 1].joinedAt;
+            names.forEach(function(n) { if (!n.at) n.at = n.joinedAt; });   // an earlier canvas server sent joinedAt
+            names.sort(function(a, b) { return a.at < b.at ? 1 : -1; });
+            if (names.length) oldestSeen = names[names.length - 1].at;
             moreBtn.hidden = !d.more;
             renderNames();
         }).catch(function() {});
@@ -2825,7 +2826,7 @@
         }
         else if (m.t === 'author') {
             authors = m.authors; setCounts();
-            names.unshift({ id: m.id, name: m.name, joinedAt: m.joinedAt, touched: 0, mine: you && !you.touched && you.name === m.name });
+            if (!names.some(function(n) { return n.id === m.id; })) names.unshift({ id: m.id, name: m.name, at: m.at || m.joinedAt, touched: m.at ? 1 : 0, mine: you && you.name === m.name });   // a co-author: someone has locked in a touch
             renderNames();
         }
         else if (m.t === 'joined') {
