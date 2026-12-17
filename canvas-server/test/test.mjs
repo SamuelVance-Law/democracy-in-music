@@ -24,7 +24,16 @@ function open(id) {
     ws.onopen = async () => { c.send({ t: 'hello', cid: id }); c.state = await c.next('state'); res(c); };
   });
 }
-async function joined(name, id = cid()) { const c = await open(id); c.send({ t: 'join', cid: id, name }); c.you = (await c.next('joined')).you; return c; }
+// A claim code is made in the browser; the server is only ever sent its fingerprint.
+const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => ALPHABET[b & 31]).join('').replace(/(.{4})(?=.)/g, '$1-');
+const proofOf = async code => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('dim-canvas:' + code.replace(/-/g, '')))), b => b.toString(16).padStart(2, '0')).join('');
+const mail = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '.').slice(0, 30) + '@example.org';
+async function joined(name, id = cid(), email = mail(name)) {
+  const c = await open(id); c.code = newCode();
+  c.send({ t: 'join', cid: id, name, email, proof: await proofOf(c.code) }); c.you = (await c.next('joined')).you; return c;
+}
+const keeper = p => fetch(BASE + '/admin/' + p, { headers: { Authorization: 'Bearer ' + KEY } }).then(r => r.json());
 
 await admin('lock', { locked: false });
 await admin('close');                       // start from an empty sitting
@@ -33,6 +42,16 @@ const watcher = await open(cid());
 await t('a fresh sitting is empty', async () => { const s = await get('/state'); eq(s.touches, 0); eq(s.authors, 0); eq(s.max, 0); eq(s.cols, 64); eq(s.rows, 24); });
 await t('touching before joining is refused', async () => { const c = await open(cid()); c.send({ t: 'touch', col: 3, row: 3 }); eq((await c.next('error')).code, 'not-joined'); c.close(); });
 await t('an empty name is refused', async () => { const id = cid(); const c = await open(id); c.send({ t: 'join', cid: id, name: '   ' }); eq((await c.next('error')).code, 'name'); c.close(); });
+await t('the server says that joining needs an email', async () => { eq((await get('/state')).v, 2); });
+await t('a page from before emails were asked for is told to reload, and nobody is added', async () => { const id = cid(); const c = await open(id); c.send({ t: 'join', cid: id, name: 'Old Page' }); eq((await c.next('error')).code, 'old-page'); eq((await get('/state')).authors, 0); c.close(); });
+await t('a missing or malformed email is refused', async () => {
+  const id = cid(); const c = await open(id); const proof = await proofOf(newCode());
+  for (const email of ['', '   ', 'nobody', 'a@b', 'a b@c.de', '@c.de', 'a@c.d', 'x'.repeat(250) + '@c.de', 42]) { c.send({ t: 'join', cid: id, name: 'No Mail', email, proof }); eq((await c.next('error')).code, 'email', JSON.stringify(email)); }
+  eq((await get('/state')).authors, 0); c.close(); });
+await t('a join without a proper claim-code fingerprint is refused', async () => {
+  const id = cid(); const c = await open(id);
+  for (const proof of ['', 'abc', 'Z'.repeat(64), 7]) { c.send({ t: 'join', cid: id, name: 'No Proof', email: 'np@example.org', proof }); eq((await c.next('error')).code, 'proof'); }
+  eq((await get('/state')).authors, 0); c.close(); });
 await t('names are tidied and cut to 60 characters', async () => { const c = await joined('  Ada\u0007   Lovelace ' + 'x'.repeat(200)); eq(c.you.name.length, 60); eq(c.you.name.startsWith('Ada Lovelace'), true, 'tidied'); c.close(); });
 let oneId;
 await t('one touch per person: the second is refused, and everyone sees the first', async () => {
@@ -42,28 +61,59 @@ await t('one touch per person: the second is refused, and everyone sees the firs
   c.send({ t: 'touch', col: 20, row: 20 }); eq((await c.next('error')).code, 'touched'); c.close(); });
 await t('coming back in the same browser is recognised and cannot touch twice', async () => { const c = await open(oneId); eq(c.state.you.name, 'One'); eq(c.state.you.touched, true); eq(c.state.you.col, 10); c.send({ t: 'touch', col: 5, row: 5 }); eq((await c.next('error')).code, 'touched'); c.close(); });
 await t('joining again from the same browser does not duplicate the name', async () => { const c = await joined('One Again', oneId); eq(c.you.name, 'One'); const r = await get('/registry'); eq(r.names.filter(n => n.name.startsWith('One')).length, 1); c.close(); });
-await t('malformed messages are ignored', async () => { const c = await joined('Bad'); for (const d of [{ t: 'touch' }, { t: 'touch', col: 'a', row: 1 }, { t: 'touch', col: 1.5, row: 2 }, { t: 'touch', col: -1, row: 0 }, { t: 'touch', col: 64, row: 0 }, { t: 'touch', col: 0, row: 24 }, { t: 'nonsense' }]) c.send(d); c.ws.send('not json'); c.ws.send('x'.repeat(5000)); eq(await c.none('placed'), true, 'nothing placed'); const s = await get('/state'); eq(s.touches, 1); c.close(); });
-await t('the keeper routes refuse a wrong key', async () => { const r = await fetch(BASE + '/admin/close', { method: 'POST', headers: { Authorization: 'Bearer nope' } }); eq(r.status, 401); const s = await get('/state'); eq(s.touches, 1, 'canvas untouched'); });
-await t('a locked canvas takes no joins or touches', async () => { await admin('lock', { locked: true }); const id = cid(); const c = await open(id); eq(c.state.locked, true); c.send({ t: 'join', cid: id, name: 'Late' }); eq((await c.next('error')).code, 'locked'); await admin('lock', { locked: false }); c.close(); });
+let oneCode;
+await t('an email is private: it is in no public route and in nothing other people are sent', async () => {
+  const c = await joined('Private Person', cid(), 'Secret.Address@Example.org'); oneCode = c.code; const seenJoin = await watcher.next('author');
+  c.send({ t: 'touch', col: 30, row: 8 }); const placed = await c.next('placed'); const seenTouch = await watcher.next('touch');
+  const pub = JSON.stringify([seenJoin, seenTouch, placed, c.you, await get('/state'), await get('/registry'), await get('/export/manifest'), await get('/sittings'), await (await fetch(BASE + '/export/credits')).text()]);
+  eq(/secret\.address/i.test(pub), false, 'email leaked'); eq(pub.includes(c.code.replace(/-/g, '')), false, 'code leaked');
+  eq(typeof placed.at, 'string', 'touch time'); c.close(); });
+await t('the keeper, and only the keeper, can read the emails', async () => {
+  eq((await fetch(BASE + '/admin/contacts')).status, 401); eq((await fetch(BASE + '/admin/contacts', { headers: { Authorization: 'Bearer nope' } })).status, 401);
+  const r = await keeper('contacts'); const me = r.contacts.find(x => x.name === 'Private Person');
+  eq(me.email, 'Secret.Address@Example.org'); eq(me.col, 30); eq(me.row, 8); eq(!!me.hasCode, true); eq(r.contacts.length, (await get('/state')).authors); });
+await t('a claim code proves a mark: the keeper can check it, however it is typed, and a wrong one finds nothing', async () => {
+  for (const typed of [oneCode, oneCode.toLowerCase(), oneCode.replace(/-/g, ' '), '  ' + oneCode.replace(/-/g, '') + '  ']) { const r = await admin('verify', { code: typed }); eq(r.match && r.match.name, 'Private Person', typed); eq(r.match.email, 'Secret.Address@Example.org'); eq(r.match.col, 30); }
+  eq((await admin('verify', { code: newCode() })).match, null); eq((await admin('verify', { code: '' })).match, null); eq((await admin('verify', {})).match, null);
+  eq((await fetch(BASE + '/admin/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: oneCode }) })).status, 401); });
+await t('the public manifest carries each fingerprint, so a kept copy can settle a claim without the server', async () => {
+  const m = await get('/export/manifest'); const me = m.contributors.find(x => x.name === 'Private Person');
+  eq(me.proof, await proofOf(oneCode)); eq('email' in me, false, 'no email key'); });
+await t('before touching, the same browser may correct its name and email; after touching they are settled', async () => {
+  const id = cid(); const c = await joined('Typo Persn', id, 'typo@exmaple.org');
+  const d = await joined('Typo Person', id, 'typo@example.org'); eq(d.you.name, 'Typo Person');
+  let me = (await keeper('contacts')).contacts.filter(x => x.name.startsWith('Typo')); eq(me.length, 1); eq(me[0].email, 'typo@example.org');
+  eq((await admin('verify', { code: c.code })).match, null, 'first code replaced'); eq((await admin('verify', { code: d.code })).match.name, 'Typo Person');
+  d.send({ t: 'touch', col: 50, row: 20 }); await d.next('placed');
+  const e = await joined('Someone Else', id, 'other@example.org'); eq(e.you.name, 'Typo Person'); eq(e.you.touched, true);
+  me = (await keeper('contacts')).contacts.filter(x => x.name.startsWith('Typo')); eq(me[0].email, 'typo@example.org', 'email unchanged');
+  eq((await admin('verify', { code: d.code })).match.name, 'Typo Person', 'code unchanged'); eq((await admin('verify', { code: e.code })).match, null);
+  const id2 = (await get('/registry')).names.find(n => n.name === 'Typo Person').id; await admin('remove', { id: id2 }); c.close(); d.close(); e.close(); });
+await t('malformed messages are ignored', async () => { const c = await joined('Bad'); for (const d of [{ t: 'touch' }, { t: 'touch', col: 'a', row: 1 }, { t: 'touch', col: 1.5, row: 2 }, { t: 'touch', col: -1, row: 0 }, { t: 'touch', col: 64, row: 0 }, { t: 'touch', col: 0, row: 24 }, { t: 'nonsense' }]) c.send(d); c.ws.send('not json'); c.ws.send('x'.repeat(5000)); eq(await c.none('placed'), true, 'nothing placed'); const s = await get('/state'); eq(s.touches, 2); c.close(); });
+await t('the keeper routes refuse a wrong key', async () => { const r = await fetch(BASE + '/admin/close', { method: 'POST', headers: { Authorization: 'Bearer nope' } }); eq(r.status, 401); const s = await get('/state'); eq(s.touches, 2, 'canvas untouched'); });
+await t('a locked canvas takes no joins or touches', async () => { await admin('lock', { locked: true }); const id = cid(); const c = await open(id); eq(c.state.locked, true); c.send({ t: 'join', cid: id, name: 'Late', email: 'late@example.org', proof: await proofOf(newCode()) }); eq((await c.next('error')).code, 'locked'); await admin('lock', { locked: false }); c.close(); });
 await t('the title reaches everyone', async () => { await admin('title', { title: 'First Sitting' }); eq((await watcher.next('title')).title, 'First Sitting'); eq((await get('/state')).title, 'First Sitting'); });
 await t('removing a name takes their touch out of the terrain', async () => {
   const before = await get('/state'); const c = await joined('Leaver'); c.send({ t: 'touch', col: 40, row: 12 }); await c.next('placed');
   const mid = await get('/state'); eq(mid.touches, before.touches + 1);
   const id = (await get('/registry')).names.find(n => n.name === 'Leaver').id; await admin('remove', { id });
   const after = await get('/state'); eq(after.touches, before.touches); eq(after.authors, before.authors); eq(after.grid, before.grid, 'terrain');
-  const again = await c.next('state'); eq(again.you, null, 'their standing'); c.close(); });
+  const again = await c.next('state'); eq(again.you, null, 'their standing');
+  eq((await keeper('contacts')).contacts.some(x => x.name === 'Leaver'), false, 'their email goes too'); eq((await admin('verify', { code: c.code })).match, null, 'and their code'); c.close(); });
 await t('the registry pages newest first', async () => { const r = await get('/registry?limit=2'); eq(r.names.length, 2); eq(r.more, true); const r2 = await get('/registry?limit=2&before=' + encodeURIComponent(r.names[1].joinedAt)); eq(r2.names.some(n => n.id === r.names[0].id || n.id === r.names[1].id), false, 'no overlap'); });
 await t('closing archives the sitting and opens an empty one where everyone may touch again', async () => {
   const before = await get('/state'); const r = await admin('close'); eq(r.closed, before.sitting);
   const now = await get('/state'); eq(now.sitting, before.sitting + 1); eq(now.touches, 0); eq(now.authors, 0);
   const old = await get('/sitting/' + before.sitting); eq(old.grid, before.grid, 'archived terrain'); eq(old.title, 'First Sitting'); eq(old.names.includes('One'), true, 'archived names');
-  const c = await open(oneId); eq(c.state.you, null); c.send({ t: 'join', cid: oneId, name: 'One' }); await c.next('joined'); c.send({ t: 'touch', col: 1, row: 1 }); await c.next('placed'); c.close(); });
+  const kept = await get('/export/manifest?sitting=' + before.sitting); eq(kept.session.sitting, before.sitting); eq(kept.session.closedAt !== null, true); eq(kept.contributors.some(x => x.name === 'Private Person' && x.col === 30), true, 'closed manifest');
+  eq((await keeper('contacts?sitting=' + before.sitting)).contacts.some(x => x.email === 'Secret.Address@Example.org'), true, 'closed contacts'); eq((await admin('verify', { code: oneCode })).match.sitting, before.sitting, 'code still good after closing');
+  const c = await joined('One', oneId); eq(c.you.touched, false); c.send({ t: 'touch', col: 1, row: 1 }); await c.next('placed'); c.close(); });
 await t(LOAD + ' people join at once from one network: the hourly limit holds and the rest each place one touch', async () => {
   // Everyone here shares one address, so the limit (40 an hour unless JOINS_PER_HOUR is set) applies.
   const t0 = Date.now(); const cs = [];
   for (let i = 0; i < LOAD; i += 25) cs.push(...await Promise.all(Array.from({ length: Math.min(25, LOAD - i) }, (_, k) => open(cid()))));
   const before = (await get('/state')).touches; let ok = 0, limited = 0;
-  await Promise.all(cs.map(async (c, i) => { c.send({ t: 'join', cid: c.id, name: 'Person ' + i }); const r = await Promise.race([c.next('joined', 15000).then(() => 'j'), c.next('error', 15000).then(e => e.code)]); if (r !== 'j') { limited++; return; } c.send({ t: 'touch', col: (i * 7) % 64, row: (i * 5) % 24 }); await c.next('placed', 15000); ok++; }));
+  await Promise.all(cs.map(async (c, i) => { c.send({ t: 'join', cid: c.id, name: 'Person ' + i, email: 'person' + i + '@example.org', proof: await proofOf(newCode()) }); const r = await Promise.race([c.next('joined', 15000).then(() => 'j'), c.next('error', 15000).then(e => e.code)]); if (r !== 'j') { limited++; return; } c.send({ t: 'touch', col: (i * 7) % 64, row: (i * 5) % 24 }); await c.next('placed', 15000); ok++; }));
   const s = await get('/state'); eq(s.touches, before + ok, 'touch count'); eq(ok + limited, LOAD);
   console.log('       ' + ok + ' placed, ' + limited + ' held back by the per-network hourly limit, in ' + (Date.now() - t0) + ' ms');
   if (ok < 30) throw new Error('too few got through'); cs.forEach(c => c.close()); });
