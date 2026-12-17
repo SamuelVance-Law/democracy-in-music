@@ -767,7 +767,16 @@
             display: flex; flex-direction: column; gap: 4px;
         }
         .try-steps > div { display: flex; align-items: flex-start; gap: 7px; }
-        .try-steps > div > span:last-child { text-wrap: balance; }
+        .try-steps > div > span[id] { text-wrap: balance; }
+        .try-steps .note { color: var(--ink); font-weight: 700; }
+        .try-steps .resend {
+            flex: none; margin-left: 4px; padding: 0; background: none; border: 0; border-bottom: 1px solid currentColor;
+            font: inherit; letter-spacing: inherit; text-transform: uppercase; color: var(--ink); font-weight: 700; cursor: pointer;
+        }
+        .try-steps .resend:disabled { opacity: 0.45; cursor: default; }
+        .try-steps .resend:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+        .join-notice { margin: 0 0 14px !important; padding: 10px 12px; background: rgba(80,200,230,0.20); border: 1px solid rgba(20,120,150,0.55); color: var(--ink); font-size: 13.5px !important; line-height: 1.45 !important; text-align: left; }
+        .join-notice.bad { background: rgba(212,48,48,0.10); border-color: rgba(163,32,32,0.6); color: #7A1414; }
         .try-steps .n {
             width: 14px; height: 14px; border-radius: 50%; flex: none; margin-top: -1px;
             display: inline-flex; align-items: center; justify-content: center;
@@ -788,6 +797,7 @@
             /* stacked layout: the two lines get a row of their own above the buttons */
             .transport.trying .try-steps { flex-basis: 100%; order: -1; font-size: 11px; gap: 6px; margin-bottom: 4px; }
             .transport.trying .lock-btn { margin-left: auto; padding: 12px 16px; }
+            .try-steps .resend { padding: 6px 0; margin-top: -6px; }
         }
 
         .output-jacks {
@@ -1194,6 +1204,7 @@
             <h3>How to play</h3>
             <ol>
                 <li>Join with your name and your email. The name is added to the registry of co-authors. The email is kept private and is only for reaching you about the work.</li>
+                <li>We send a link to your email. Follow it to confirm the address. You can try spots while you wait, but locking one in needs the confirmation.</li>
                 <li>Tap the canvas to try a spot. You hear its note, and <b>SCAN</b> plays the whole canvas with your mark in it. Tap somewhere else to move it. Nobody else sees it yet.</li>
                 <li>When it sounds right, press <b>LOCK IT IN</b>. That is your vote on where sound should go, and it cannot be moved afterwards.</li>
                 <li>You are then given a claim code. It is your proof that the mark is yours, so keep it.</li>
@@ -1218,6 +1229,7 @@
     <div class="start-card join-card" role="dialog" aria-labelledby="joinHead">
         <div class="h" id="joinHead">MI·CANVAS</div>
         <div class="s" id="joinSub">the standing canvas</div>
+        <p class="join-notice" id="joinNotice" role="status" hidden></p>
         <p class="join-statement" id="joinStatement">You are about to help compose a piece of music. Your touch on the canvas will become part of a collective composition, and you will be registered as one of its co-authors. You can try as many spots as you like before you lock one in.</p>
         <div id="joinForm">
             <label class="join-label" for="nameInput">your name</label>
@@ -1232,7 +1244,7 @@
             <button id="startBtn">join as co-author</button>
             <button id="lookBtn" class="look-btn">just look</button>
         </div>
-        <p class="join-small" id="joinSmall">By joining, you agree that your touch contributes to a collectively authored work. Your name and the place you touched are stored and shown publicly on this page. Your email is stored privately, is never shown, and is used only to contact you about this work.</p>
+        <p class="join-small" id="joinSmall">By joining, you agree that your touch contributes to a collectively authored work. Your name and the place you touched are stored and shown publicly on this page. Your email is stored privately, is never shown, and is used only to contact you about this work.<span id="joinConfirmNote" hidden> We will send it one message with a link, through the mail service Resend. Following the link confirms the address, and your touch can then be locked in.</span></p>
     </div>
 </div>
 
@@ -1299,7 +1311,8 @@
                 <div class="status-strip" id="statusStrip" role="status"></div>
                 <div class="try-steps" id="tryBar" role="status" hidden>
                     <div id="stepTry"><span class="n">2</span><span id="tryText"></span></div>
-                    <div id="stepLock"><span class="n">3</span><span id="lockText"></span></div>
+                    <div id="stepLock"><span class="n">3</span><span id="lockText"></span><button class="resend" id="resendBtn" hidden>resend</button></div>
+                    <div id="tryNoteLine" hidden><span class="note" id="tryNoteText"></span></div>
                 </div>
                 <div class="transport-rule"></div>
                 <button class="trans-btn" id="joinBtn"><span class="led"></span>JOIN</button>
@@ -1923,6 +1936,8 @@
     var kbCursor = null;       // keyboard cursor, before the touch is placed
     var viewOnly = false;      // true when looking at a closed sitting
     var locking = false;       // LOCK IT IN pressed, waiting for the canvas to answer
+    var confirmOn = false;     // the canvas wants the email confirmed before a touch is locked in
+    function unconfirmed() { return !!(confirmOn && you && !you.touched && !you.verified); }
     var lockTimer = null;
     function tryTouch(col, row) {
         if (viewOnly) { say('CLOSED', 'this sitting is finished'); return; }
@@ -1936,7 +1951,7 @@
     }
     function endLocking() { locking = false; if (lockTimer) { clearTimeout(lockTimer); lockTimer = null; } }
     function lockIn() {
-        if (!trial || !you || you.touched || viewOnly || locking) return;
+        if (!trial || !you || you.touched || viewOnly || locking || unconfirmed()) return;
         if (locked) { say('OFFLINE', 'the canvas is offline, come back soon'); return; }
         if (!send({ t: 'touch', col: trial.col, row: trial.row })) {
             say('OFFLINE', 'not connected, try again in a moment');
@@ -2532,6 +2547,31 @@
     var embedded = false; try { embedded = window.self !== window.top; } catch (_) { embedded = true; }
     if (embedded) document.documentElement.classList.add('embedded');
     var SERVER = (new URLSearchParams(location.search).get('server') || window.MIRO_CANVAS_SERVER || '').replace(/\/+$/, '');
+    // The link in the confirmation email lands here with ?confirm=<token>. The token is
+    // handed to the canvas and taken out of the address bar straight away.
+    var confirmResult = null;
+    (function() {
+        var q = new URLSearchParams(location.search), token = q.get('confirm');
+        if (!token) return;
+        q.delete('confirm');
+        try { history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q.toString() : '') + location.hash); } catch (_) {}
+        if (!SERVER) return;
+        confirmResult = { pending: true };
+        fetch(SERVER + '/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token }) })
+            .then(function(r) { return r.json(); })
+            .then(function(d) { confirmResult = d; showConfirmNotice(); })
+            .catch(function() { confirmResult = { ok: false, error: 'We could not reach the canvas to confirm your email. Open the link again in a moment.' }; showConfirmNotice(); });
+    })();
+    function showConfirmNotice() {
+        var el = document.getElementById('joinNotice'), d = confirmResult;
+        if (!el || !d || d.pending) return;
+        el.hidden = false; el.className = 'join-notice' + (d.ok ? '' : ' bad');
+        if (!d.ok) el.textContent = d.error || 'That confirmation link is no longer valid. Press RESEND on the canvas for a new one.';
+        else if (!d.open) el.textContent = 'Your email is confirmed, but that sitting has since closed. You are welcome to join the one that is open now.';
+        else if (d.touched) el.textContent = 'Your email is confirmed.';
+        else if (typeof you !== 'undefined' && you) el.textContent = 'Your email is confirmed. Open the canvas, try a spot, and lock it in.';
+        else el.textContent = 'Your email is confirmed. Go back to the browser where you joined: LOCK IT IN is ready there.';
+    }
     var configured = /^https?:\/\//.test(SERVER) && SERVER.indexOf('YOUR-SUBDOMAIN') === -1;
     var viewSitting = parseInt(new URLSearchParams(location.search).get('sitting') || '', 10);
     var ws = null, wsOpen = false, retry = 1000, locked = false, authors = 0, sittingNo = 0, entered = false, threeBuilt = false;
@@ -2561,6 +2601,12 @@
     var stepTry = document.getElementById('stepTry');
     var stepLock = document.getElementById('stepLock');
     var lockText = document.getElementById('lockText');
+    var resendBtn = document.getElementById('resendBtn');
+    var tryNoteLine = document.getElementById('tryNoteLine');
+    var tryNoteText = document.getElementById('tryNoteText');
+    var joinNotice = document.getElementById('joinNotice');
+    var joinConfirmNote = document.getElementById('joinConfirmNote');
+    var noteTimer = null;
     var transport = document.getElementById('transport');
     var tryNote = '';          // a problem to show in the try bar (not connected, no answer)
     var serverV = 0;           // 2 or more: the server keeps emails and claim-code fingerprints
@@ -2644,22 +2690,32 @@
         tryBar.hidden = !show; lockBtn.hidden = !show;
         transport.classList.toggle('trying', show);
         if (!show) return;
-        var ready = wsOpen && !locked;
+        var ready = wsOpen && !locked, wait = unconfirmed();
+        // a note (something went wrong, or an email went out) stands in for both lines, then goes
+        tryNoteLine.hidden = !tryNote; stepTry.hidden = stepLock.hidden = !!tryNote;
+        tryNoteText.textContent = tryNote;
+        if (noteTimer) { clearTimeout(noteTimer); noteTimer = null; }
+        if (tryNote) noteTimer = setTimeout(function() { noteTimer = null; tryNote = ''; refreshTryBar(); }, 8000);
         stepTry.className = trial ? '' : 'now';
-        stepLock.className = trial && ready && !locking ? 'now' : (trial ? '' : 'later');
-        lockBtn.disabled = !trial || locking || !ready;
+        stepLock.className = wait ? 'now' : (trial && ready && !locking ? 'now' : (trial ? '' : 'later'));
+        lockBtn.disabled = !trial || locking || !ready || wait;
         lockBtn.lastChild.textContent = locking ? 'LOCKING' : 'LOCK IT IN';
+        resendBtn.hidden = !(wait && ready);
         tryText.textContent = trial
             ? 'trying ' + SCALE_NAMES[pitchOf(trial.row)] + ' at ' + (trial.col / GRID_COLS * SCAN_DURATION).toFixed(1) + ' s · tap to move, scan to hear'
             : 'tap the canvas to try a spot';
-        if (tryNote) lockText.textContent = tryNote;
-        else if (!wsOpen) lockText.textContent = trial ? 'reconnecting · your spot is still here' : 'reconnecting to the canvas';
+        if (!wsOpen) lockText.textContent = trial ? 'reconnecting · your spot is still here' : 'reconnecting to the canvas';
         else if (locked) lockText.textContent = 'the canvas is offline for a moment';
         else if (locking) lockText.textContent = 'locking your touch in';
+        else if (wait) lockText.textContent = trial ? 'confirm your email to lock it in · link sent' : 'meanwhile, follow the link we emailed you';
         else if (!trial) lockText.textContent = 'then lock it in. until then nothing is placed';
         else lockText.textContent = 'lock it in when it sounds right · it is final';
     }
     lockBtn.addEventListener('click', lockIn);
+    resendBtn.addEventListener('click', function() {
+        if (!send({ t: 'resend' })) { tryNote = 'not connected · try again in a moment'; refreshStanding(); return; }
+        resendBtn.disabled = true; setTimeout(function() { resendBtn.disabled = false; }, 4000);
+    });
     function setCounts() {
         lcdAuthors.textContent = String(authors);
         regCount.textContent = String(authors);
@@ -2667,6 +2723,7 @@
     function applyState(s) {
         base.set(decodeGrid(s.grid));
         voteCount = s.touches; authors = s.authors; locked = !!s.locked;
+        confirmOn = !!s.confirm; joinConfirmNote.hidden = !confirmOn;
         ownPending = null;                           // a full state already holds every touch
         if (s.sitting !== sittingNo) trial = null;   // a new sitting: an old spot belongs to no canvas
         if (!viewOnly) serverV = s.v || 0;
@@ -2677,6 +2734,7 @@
         sittingInfo.textContent = bits.join(' · ');
         joinSub.textContent = 'the standing canvas · sitting ' + s.sitting;
         if ('you' in s) you = s.you;
+        showConfirmNotice();
         if (!you || you.touched) { trial = null; endLocking(); }
         compose();
         setCounts(); afterEdit(); refreshStanding(); refreshJoinCard();
@@ -2758,6 +2816,13 @@
         }
         else if (m.t === 'title') { var parts = sittingInfo.textContent.split(' · '); var at = -1; parts.forEach(function(x, i) { if (x.toLowerCase().indexOf('sitting ') === 0) at = i; }); if (at >= 0) parts = parts.slice(at); if (m.title) parts.unshift(m.title); sittingInfo.textContent = parts.join(' · '); }
         else if (m.t === 'locked') { locked = !!m.locked; refreshStanding(); }
+        else if (m.t === 'verified') {     // the link in the email was followed, here or on another device
+            if (m.you) you = m.you; else if (you) you.verified = true;
+            tryNote = 'email confirmed'; refreshStanding(); refreshJoinCard(); showConfirmNotice();
+        }
+        else if (m.t === 'mail') {         // what became of the confirmation email
+            if (m.code !== 'nothing') { tryNote = m.ok ? 'sent · look in your inbox and your spam folder' : m.msg; refreshStanding(); }
+        }
         else if (m.t === 'error') {
             waitingToJoin = false;
             if (startOverlay.style.display !== 'none') joinError.textContent = m.msg; else say('NOTE', m.msg);
@@ -2790,6 +2855,8 @@
             joinForm.hidden = true; joinSmall.hidden = true; lookBtn.hidden = true;
             joinStatement.textContent = you.touched
                 ? 'Welcome back, ' + you.name + '. Your touch is on the canvas, ringed in cyan.'
+                : unconfirmed()
+                ? 'Welcome back, ' + you.name + '. Your email' + (you.emailHint ? ' (' + you.emailHint + ')' : '') + ' still needs confirming: follow the link we sent, or press RESEND on the canvas. You can try spots in the meantime.'
                 : 'Welcome back, ' + you.name + '. You have joined but not yet locked in a touch. Try as many spots as you like, then lock one in.';
             startBtn.textContent = 'open the canvas';
         } else {

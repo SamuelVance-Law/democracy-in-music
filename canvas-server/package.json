@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node test/test.mjs"
+    "test": "node test/test.mjs",
+    "dev:mail": "wrangler dev --port 8788 --inspector-port 9230 --persist-to .wrangler/mail-test --var RESEND_API_KEY:not-a-real-key --var MAIL_API:http://127.0.0.1:8799/emails --var SITE_URL:http://localhost:8000 --var MAILS_PER_DAY:24 --var RESEND_WAIT_MS:1500 --var JOINS_PER_HOUR:100000 --var ADMIN_KEY:test-key",
+    "test:mail": "node test/mail.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

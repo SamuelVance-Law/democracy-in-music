@@ -8,5 +8,11 @@
     "bindings": [{ "name": "CANVAS", "class_name": "Canvas" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Canvas"] }],
+  // The confirmation email. Its key is a secret on the Worker (RESEND_API_KEY) and never lives here.
+  "vars": {
+    "MAIL_FROM": "Democracy in Music <canvas@democracyinmusic.com>",
+    "MAIL_REPLY_TO": "samuelvancelaw@gmail.com",
+    "SITE_URL": "https://democracyinmusic.com"
+  },
   "observability": { "enabled": true }
 }

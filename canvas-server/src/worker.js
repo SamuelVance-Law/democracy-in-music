@@ -9,9 +9,14 @@
 // Each co-author also holds a claim code that their browser made up. The server
 // is given only its SHA-256 fingerprint, so it can check a code but not show one.
 //
+// When a RESEND_API_KEY secret is set on the Worker, an email has to be confirmed
+// before a touch can be locked in: joining sends a link, and one email address can
+// place one touch in a sitting. Without the secret nothing is sent and nothing has
+// to be confirmed, which is how the tests and a local copy run.
+//
 // Public:   GET /state  /registry  /sittings  /sitting/N  /export/manifest
-//           /export/credits  /healthz      WebSocket: /ws
-// Keeper:   POST /admin/{title,lock,remove,close,verify}   GET /admin/{check,contacts}
+//           /export/credits  /healthz   POST /confirm   WebSocket: /ws
+// Keeper:   POST /admin/{title,lock,remove,close,verify,confirm}   GET /admin/{check,contacts}
 //           (header "Authorization: Bearer <ADMIN_KEY>"; set ADMIN_KEY as a
 //           secret on the Worker. Without it the keeper routes are closed.)
 
@@ -21,6 +26,13 @@ const COLS = 64, ROWS = 24;            // same grid as the single-player Miro
 const TOUCH_RADIUS = 3, TOUCH_INTENSITY = 1.0;
 const NAME_MAX = 60, EMAIL_MAX = 254;
 const JOIN_VERSION = 2;                // 2: joining needs an email and a claim-code fingerprint
+const MAIL_API = 'https://api.resend.com/emails';
+const MAIL_FROM = 'Democracy in Music <canvas@democracyinmusic.com>';
+const SITE_URL = 'https://democracyinmusic.com';
+const MAILS_PER_DAY = 90;              // all confirmation emails in 24 hours (the free sending plan stops at 100)
+const MAILS_PER_ADDRESS_PER_DAY = 3;   // to any one email address, whoever asks
+const MAILS_PER_PERSON = 5;            // to one co-author in one sitting
+const RESEND_WAIT_MS = 60000;          // between two emails to the same co-author
 const JOINS_PER_HOUR_PER_ADDRESS = 40; // a classroom shares one address; a troll gets tired
 const MSGS_PER_10S = 40;               // per connection
 
@@ -53,6 +65,25 @@ function cleanEmail(raw) {
   if (typeof raw !== 'string') return '';
   const e = raw.trim();
   return e.length <= EMAIL_MAX && /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;.]{2,}$/.test(e) && !/[\u0000-\u001F\u007F]/.test(e) ? e : '';
+}
+// One mailbox, one touch: the same address written another way counts as the same
+// address. Case is ignored, a "+tag" is dropped, and Gmail's dots are dropped.
+function emailKey(email) {
+  const at = email.lastIndexOf('@');
+  let local = email.slice(0, at).toLowerCase(), domain = email.slice(at + 1).toLowerCase();
+  local = local.split('+')[0];
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') local = local.replace(/\./g, '');
+  return local + '@' + domain;
+}
+// Enough of the address for its owner to recognise it, and no more.
+function emailHint(email) {
+  const at = String(email || '').lastIndexOf('@');
+  return at < 1 ? '' : email[0] + '\u2022\u2022\u2022' + email.slice(at);
+}
+async function sha256(text) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(d), b => b.toString(16).padStart(2, '0')).join('');
 }
 // A claim code as a person might type it back: any case, with or without the
 // dashes, and the look-alike letters read as the digits they resemble.
@@ -92,8 +123,16 @@ export class Canvas extends DurableObject {
       PRIMARY KEY (sitting, cid))`);
     this.sql.exec(`CREATE INDEX IF NOT EXISTS contributors_order ON contributors (sitting, joined_at)`);
     // Added after the first deploy; on a table that already has them these simply fail.
-    for (const col of ['email TEXT', 'proof TEXT']) { try { this.sql.exec(`ALTER TABLE contributors ADD COLUMN ${col}`); } catch (_) {} }
+    // ekey: the email as emailKey() reads it.  verified: 1 once the link was followed.
+    // vhash: SHA-256 of the newest confirmation token.  vsent, vcount: when the last
+    // email went to this co-author, and how many have.
+    for (const col of ['email TEXT', 'proof TEXT', 'ekey TEXT', 'verified INTEGER', 'vhash TEXT', 'vsent INTEGER', 'vcount INTEGER']) { try { this.sql.exec(`ALTER TABLE contributors ADD COLUMN ${col}`); } catch (_) {} }
     this.sql.exec(`CREATE INDEX IF NOT EXISTS contributors_proof ON contributors (proof)`);
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS contributors_ekey ON contributors (ekey)`);
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS contributors_vhash ON contributors (vhash)`);
+    // When each confirmation email went out, and to which address (kept as a hash), for the daily limits.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS mail_log (h TEXT NOT NULL, at INTEGER NOT NULL)`);
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS mail_log_h ON mail_log (h)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS sittings (
       no INTEGER PRIMARY KEY, title TEXT, opened_at TEXT, closed_at TEXT,
       grid BLOB, touches INTEGER, authors INTEGER)`);
@@ -141,13 +180,63 @@ export class Canvas extends DurableObject {
       cols: COLS, rows: ROWS, grid: b64(this.grid), max: this.max,
       touches: this.touches, authors: this.authors,
       sitting: this.sitting, title: this.title, openedAt: this.openedAt, locked: this.locked,
-      v: JOIN_VERSION
+      v: JOIN_VERSION, confirm: this.mailOn()
     };
   }
+  mailOn() { return !!this.env.RESEND_API_KEY; }
   who(cid) {
     if (!cid) return null;
-    const r = this.sql.exec(`SELECT name, col, row, touched_at AS at FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, cid).toArray()[0];
-    return r ? { name: r.name, touched: r.col !== null, col: r.col, row: r.row, at: r.at } : null;
+    const r = this.sql.exec(`SELECT name, col, row, touched_at AS at, email, verified FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, cid).toArray()[0];
+    if (!r) return null;
+    const you = { name: r.name, touched: r.col !== null, col: r.col, row: r.row, at: r.at };
+    if (this.mailOn()) { you.verified = r.verified === 1 || r.col !== null; you.emailHint = emailHint(r.email); }
+    return you;
+  }
+  // Every open page of one co-author (they may have the canvas open twice).
+  tell(cid, msg) {
+    const s = JSON.stringify(msg);
+    for (const ws of this.ctx.getWebSockets()) { if ((ws.deserializeAttachment() || {}).cid === cid) { try { ws.send(s); } catch (_) {} } }
+  }
+
+  // Send the confirmation link to a co-author of the open sitting who has not
+  // confirmed yet. The email carries nothing a stranger typed: no name, only the link.
+  async sendConfirmation(cid) {
+    const r = this.sql.exec(`SELECT email, ekey, verified, vsent, vcount, col FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, cid).toArray()[0];
+    if (!r || !r.email || r.verified === 1 || r.col !== null) return { ok: false, code: 'nothing', msg: 'There is nothing to confirm.' };
+    const now = Date.now(), day = now - 86400000;
+    if (r.vsent && now - r.vsent < (parseInt(this.env.RESEND_WAIT_MS || '', 10) || RESEND_WAIT_MS)) return { ok: false, code: 'wait', msg: 'We sent it a moment ago. Give it a minute and check your spam folder.' };
+    if ((r.vcount || 0) >= MAILS_PER_PERSON) return { ok: false, code: 'limit', msg: 'No more emails can go to this address. Check spam, or join with another address.' };
+    const h = await sha256('dim-mail:' + (r.ekey || emailKey(r.email)));
+    this.sql.exec(`DELETE FROM mail_log WHERE at < ?`, now - 2 * 86400000);
+    if (this.sql.exec(`SELECT COUNT(*) AS n FROM mail_log WHERE h = ? AND at > ?`, h, day).one().n >= MAILS_PER_ADDRESS_PER_DAY) return { ok: false, code: 'limit', msg: 'No more emails can go to this address today. Check spam, or try tomorrow.' };
+    const cap = parseInt(this.env.MAILS_PER_DAY || '', 10) || MAILS_PER_DAY;
+    if (this.sql.exec(`SELECT COUNT(*) AS n FROM mail_log WHERE at > ?`, day).one().n >= cap) return { ok: false, code: 'quota', msg: 'No more confirmation emails can go out today. Come back tomorrow and press RESEND.' };
+    const token = randomId(20);
+    this.sql.exec(`UPDATE contributors SET vhash = ?, vsent = ?, vcount = ?, ekey = ? WHERE sitting = ? AND cid = ?`, await sha256('dim-confirm:' + token), now, (r.vcount || 0) + 1, r.ekey || emailKey(r.email), this.sitting, cid);
+    this.sql.exec(`INSERT INTO mail_log (h, at) VALUES (?, ?)`, h, now);
+    const link = (this.env.SITE_URL || SITE_URL).replace(/\/+$/, '') + '/canvas?confirm=' + token;
+    const text = `You joined the Standing Canvas at democracyinmusic.com, a single artwork made by everyone who adds a touch to it.\n\nFollow this link to confirm your email address. Your touch can then be locked in.\n\n${link}\n\nIf you did not join, ignore this message and nothing will happen.\n\nDemocracy in Music`;
+    const html = `<div style="font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#15140F;max-width:480px"><p>You joined the Standing Canvas at democracyinmusic.com, a single artwork made by everyone who adds a touch to it.</p><p>Confirm your email address, and your touch can then be locked in.</p><p style="margin:22px 0"><a href="${link}" style="background:#15140F;color:#F3EEDF;padding:11px 18px;text-decoration:none;font-weight:bold;letter-spacing:1px">CONFIRM MY EMAIL</a></p><p style="color:#4A463E;font-size:13px">Or paste this into your browser:<br>${link}</p><p style="color:#4A463E;font-size:13px">If you did not join, ignore this message and nothing will happen.</p><p>Democracy in Music</p></div>`;
+    const mail = { from: this.env.MAIL_FROM || MAIL_FROM, to: [r.email], subject: 'Confirm your email for the Standing Canvas', text, html };
+    if (this.env.MAIL_REPLY_TO) mail.reply_to = this.env.MAIL_REPLY_TO;
+    try {
+      const res = await fetch(this.env.MAIL_API || MAIL_API, { method: 'POST', headers: { Authorization: 'Bearer ' + this.env.RESEND_API_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(mail) });
+      if (!res.ok) { console.error('confirmation email refused, status ' + res.status); return { ok: false, code: 'send', msg: 'The confirmation email could not be sent. Check the address, or press RESEND in a minute.' }; }
+    } catch (e) {
+      console.error('confirmation email failed: ' + (e && e.name));
+      return { ok: false, code: 'send', msg: 'The confirmation email could not be sent. Press RESEND in a minute.' };
+    }
+    return { ok: true, msg: 'Sent. Look in your inbox and your spam folder.' };
+  }
+  // The link in the email was followed.
+  async confirm(request) {
+    let body = {}; try { body = await request.json(); } catch (_) {}
+    const token = typeof body.token === 'string' && /^[0-9a-f]{40}$/.test(body.token) ? body.token : '';
+    const r = token && this.sql.exec(`SELECT sitting, cid, col FROM contributors WHERE vhash = ?`, await sha256('dim-confirm:' + token)).toArray()[0];
+    if (!r) return json({ ok: false, error: 'That confirmation link is no longer valid. Press RESEND on the canvas for a new one.' }, 404, { 'Cache-Control': 'no-store' });
+    this.sql.exec(`UPDATE contributors SET verified = 1 WHERE sitting = ? AND cid = ?`, r.sitting, r.cid);
+    if (r.sitting === this.sitting) this.tell(r.cid, { t: 'verified', you: this.who(r.cid) });
+    return json({ ok: true, sitting: r.sitting, open: r.sitting === this.sitting, touched: r.col !== null }, 200, { 'Cache-Control': 'no-store' });
   }
   broadcast(msg, except) {
     const s = JSON.stringify(msg);
@@ -194,6 +283,7 @@ export class Canvas extends DurableObject {
       if (p === '/export/manifest') return this.manifest(url);
       if (p === '/export/credits') return this.credits(url);
     }
+    if (p === '/confirm' && request.method === 'POST') return this.confirm(request);
     if (p.startsWith('/admin/')) return this.admin(request, p.slice(7));
     return json({ error: 'not found' }, 404);
   }
@@ -250,11 +340,14 @@ export class Canvas extends DurableObject {
     const auth = request.headers.get('Authorization') || '';
     if (!this.env.ADMIN_KEY) return json({ error: 'The keeper routes are closed: no ADMIN_KEY is set on the Worker.' }, 403);
     if (!sameKey(auth.replace(/^Bearer\s+/i, ''), this.env.ADMIN_KEY)) return json({ error: 'wrong key' }, 401);
-    if (action === 'check' && request.method === 'GET') return json({ ok: true, ...this.publicState(), grid: undefined });
+    if (action === 'check' && request.method === 'GET') {
+      const mail = this.mailOn() ? { sentToday: this.sql.exec(`SELECT COUNT(*) AS n FROM mail_log WHERE at > ?`, Date.now() - 86400000).one().n, dailyLimit: parseInt(this.env.MAILS_PER_DAY || '', 10) || MAILS_PER_DAY } : null;
+      return json({ ok: true, ...this.publicState(), grid: undefined, mail });
+    }
     if (action === 'contacts' && request.method === 'GET') {   // the private side of the registry: who to write to
       const asked = parseInt(new URL(request.url).searchParams.get('sitting') || '', 10);
       const no = Number.isInteger(asked) ? asked : this.sitting;
-      const rows = this.sql.exec(`SELECT pid AS id, name, email, joined_at AS joinedAt, col, row, touched_at AS touchedAt, proof IS NOT NULL AS hasCode FROM contributors WHERE sitting = ? ORDER BY joined_at`, no).toArray();
+      const rows = this.sql.exec(`SELECT pid AS id, name, email, joined_at AS joinedAt, col, row, touched_at AS touchedAt, proof IS NOT NULL AS hasCode, verified IS 1 AS confirmed FROM contributors WHERE sitting = ? ORDER BY joined_at`, no).toArray();
       return json({ sitting: no, contacts: rows }, 200, { 'Cache-Control': 'no-store' });
     }
     if (request.method !== 'POST') return json({ error: 'not found' }, 404);
@@ -281,6 +374,13 @@ export class Canvas extends DurableObject {
       this.saveGrid();
       this.resync();
       return json({ ok: true, authors: this.authors, touches: this.touches });
+    }
+    if (action === 'confirm') {       // the keeper vouches for an email whose link never arrived
+      const r = this.sql.exec(`SELECT cid FROM contributors WHERE sitting = ? AND pid = ?`, this.sitting, String(body.id || '')).toArray()[0];
+      if (!r) return json({ error: 'no such name' }, 404);
+      this.sql.exec(`UPDATE contributors SET verified = 1 WHERE sitting = ? AND cid = ?`, this.sitting, r.cid);
+      this.tell(r.cid, { t: 'verified', you: this.who(r.cid) });
+      return json({ ok: true });
     }
     if (action === 'verify') {        // does this claim code belong to a co-author, in any sitting?
       const code = normalCode(body.code);
@@ -318,6 +418,11 @@ export class Canvas extends DurableObject {
       if (validCid) a.cid = m.cid;
       ws.serializeAttachment(a);
       send({ t: 'state', ...this.publicState(), you: this.who(a.cid) });
+      // Someone who joined before emails were confirmed, and has not locked a touch in, is sent their link now.
+      if (this.mailOn() && a.cid) {
+        const r = this.sql.exec(`SELECT col, verified, vcount FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, a.cid).toArray()[0];
+        if (r && r.col === null && r.verified !== 1 && !r.vcount && !this.locked) send({ t: 'mail', ...(await this.sendConfirmation(a.cid)) });
+      }
       return;
     }
     if (m.t === 'join') {
@@ -337,20 +442,36 @@ export class Canvas extends DurableObject {
       // Fingerprints are public (they are in the manifest), so one copied from another
       // co-author's line must not be accepted: a code stands for exactly one mark.
       if (this.sql.exec(`SELECT 1 FROM contributors WHERE proof = ? AND NOT (sitting = ? AND cid = ?) LIMIT 1`, proof, this.sitting, a.cid).toArray().length) return send({ t: 'error', code: 'proof', msg: 'Something went wrong. Reload the page and try again.' });
+      const ekey = emailKey(email);
+      // Someone who confirmed this address from this browser in an earlier sitting is not asked again.
+      const known = () => this.mailOn() && this.sql.exec(`SELECT 1 FROM contributors WHERE ekey = ? AND cid = ? AND verified = 1 LIMIT 1`, ekey, a.cid).toArray().length ? 1 : 0;
       if (existing) {                  // same browser again, before touching: keep their place, allow corrections
-        this.sql.exec(`UPDATE contributors SET name = ?, email = ?, proof = ? WHERE sitting = ? AND cid = ?`, name, email, proof, this.sitting, a.cid);
-        return send({ t: 'joined', you: this.who(a.cid) });
+        const was = this.sql.exec(`SELECT ekey, verified FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, a.cid).one();
+        const verified = was.ekey === ekey && was.verified === 1 ? 1 : known();
+        this.sql.exec(`UPDATE contributors SET name = ?, email = ?, proof = ?, ekey = ?, verified = ? WHERE sitting = ? AND cid = ?`, name, email, proof, ekey, verified, this.sitting, a.cid);
+        if (was.ekey !== ekey) this.sql.exec(`UPDATE contributors SET vhash = NULL, vsent = NULL WHERE sitting = ? AND cid = ?`, this.sitting, a.cid);   // a link sent to the old address no longer counts
+        send({ t: 'joined', you: this.who(a.cid) });
+        if (this.mailOn() && !verified) send({ t: 'mail', ...(await this.sendConfirmation(a.cid)) });
+        return;
       }
       const recent = (this.joins.get(a.addr) || []).filter(t => now - t < 3600000);
       const limit = parseInt(this.env.JOINS_PER_HOUR || '', 10) || JOINS_PER_HOUR_PER_ADDRESS;   // override with a JOINS_PER_HOUR variable
       if (recent.length >= limit) return send({ t: 'error', code: 'busy', msg: 'A lot of people have joined from your network in the last hour. Try again later.' });
       recent.push(now); this.joins.set(a.addr, recent);
       const pid = randomId(), joinedAt = new Date().toISOString();
-      this.sql.exec(`INSERT INTO contributors (sitting, cid, pid, name, joined_at, email, proof) VALUES (?, ?, ?, ?, ?, ?, ?)`, this.sitting, a.cid, pid, name, joinedAt, email, proof);
+      const verified = known();
+      this.sql.exec(`INSERT INTO contributors (sitting, cid, pid, name, joined_at, email, proof, ekey, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, this.sitting, a.cid, pid, name, joinedAt, email, proof, ekey, verified);
       this.authors += 1; this.put('authors', this.authors);
-      send({ t: 'joined', you: { name, touched: false, col: null, row: null, at: null } });
+      send({ t: 'joined', you: this.who(a.cid) });
       this.queue({ t: 'author', id: pid, name, joinedAt, authors: this.authors });
+      if (this.mailOn() && !verified) send({ t: 'mail', ...(await this.sendConfirmation(a.cid)) });
       return;
+    }
+    if (m.t === 'resend') {            // the confirmation email, once more
+      ws.serializeAttachment(a);
+      if (!this.mailOn() || !a.cid) return;
+      if (this.locked) return send({ t: 'error', code: 'locked', msg: 'The canvas is offline. Come back soon.' });
+      return send({ t: 'mail', ...(await this.sendConfirmation(a.cid)) });
     }
     if (m.t === 'touch') {
       ws.serializeAttachment(a);
@@ -359,6 +480,11 @@ export class Canvas extends DurableObject {
       const me = this.who(a.cid);
       if (!me) return send({ t: 'error', code: 'not-joined', msg: 'Join with your name first.' });
       if (me.touched) return send({ t: 'error', code: 'touched', msg: 'You have already placed your touch.' });
+      if (this.mailOn()) {
+        if (!me.verified) return send({ t: 'error', code: 'unconfirmed', msg: 'Confirm your email first. We sent you a link.' });
+        const mine = this.sql.exec(`SELECT ekey FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, a.cid).one().ekey;
+        if (mine && this.sql.exec(`SELECT 1 FROM contributors WHERE ekey = ? AND sitting = ? AND col IS NOT NULL AND cid != ? LIMIT 1`, mine, this.sitting, a.cid).toArray().length) return send({ t: 'error', code: 'email-used', msg: 'This email address has already placed a touch in this sitting.' });
+      }
       const at = new Date().toISOString();
       this.sql.exec(`UPDATE contributors SET col = ?, row = ?, touched_at = ? WHERE sitting = ? AND cid = ?`, m.col, m.row, at, this.sitting, a.cid);
       this.applyTouch(m.col, m.row, +1);
