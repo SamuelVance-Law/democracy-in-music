@@ -758,6 +758,38 @@
         }
         .status-strip .acc { color: var(--ink); font-weight: 700; }
 
+        /* TRY, THEN LOCK: from joining until the touch is locked in, two numbered
+           lines take the place of the status strip and LOCK IT IN sits where JOIN was */
+        .try-steps {
+            flex: 1; min-width: 0;
+            font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.4px; line-height: 1.35;
+            text-transform: uppercase; color: var(--ink-mid);
+            display: flex; flex-direction: column; gap: 4px;
+        }
+        .try-steps > div { display: flex; align-items: flex-start; gap: 7px; }
+        .try-steps > div > span:last-child { text-wrap: balance; }
+        .try-steps .n {
+            width: 14px; height: 14px; border-radius: 50%; flex: none; margin-top: -1px;
+            display: inline-flex; align-items: center; justify-content: center;
+            font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: 0;
+            border: 1px solid rgba(0,0,0,0.4); color: var(--ink-mid);
+        }
+        .try-steps .now { color: var(--ink); font-weight: 700; }
+        .try-steps .now .n { background: var(--ink); border-color: var(--ink); color: var(--cream); }
+        .try-steps .later { opacity: 0.7; }
+        .transport.trying .transport-rule, .transport.trying .status-strip { display: none; }
+        /* the buttons keep their width; a long name shortens the status strip instead */
+        .transport .trans-btn { flex: none; white-space: nowrap; }
+        .lock-btn:not(:disabled) { background: var(--te-blue); color: #06222B; }
+        .lock-btn:not(:disabled):hover { background: #6BD3EC; }
+        .lock-btn:not(:disabled) .led { background: #06222B; opacity: 0.55; }
+        .lock-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+        @media (max-width: 800px) {
+            /* stacked layout: the two lines get a row of their own above the buttons */
+            .transport.trying .try-steps { flex-basis: 100%; order: -1; font-size: 11px; gap: 6px; margin-bottom: 4px; }
+            .transport.trying .lock-btn { margin-left: auto; padding: 12px 16px; }
+        }
+
         .output-jacks {
             display: flex;
             gap: 32px;
@@ -1162,7 +1194,8 @@
             <h3>How to play</h3>
             <ol>
                 <li>Join with your name and your email. The name is added to the registry of co-authors. The email is kept private and is only for reaching you about the work.</li>
-                <li>Touch the canvas once. That is your vote on where sound should go, and it cannot be moved.</li>
+                <li>Tap the canvas to try a spot. You hear its note, and <b>SCAN</b> plays the whole canvas with your mark in it. Tap somewhere else to move it. Nobody else sees it yet.</li>
+                <li>When it sounds right, press <b>LOCK IT IN</b>. That is your vote on where sound should go, and it cannot be moved afterwards.</li>
                 <li>You are then given a claim code. It is your proof that the mark is yours, so keep it.</li>
                 <li>Drag the WATER fader (on the SCOPE module) up to hear only the places where many people agree. The water changes what you hear, not the canvas itself.</li>
                 <li>Press <b>SCAN</b> to play the canvas as a left-to-right score.</li>
@@ -1170,8 +1203,9 @@
 
             <h3>Controls</h3>
             <div class="ctrl"><span class="k">Voice</span><span><b>Sine</b>, <b>bell</b>, or <b>strings</b>: the timbre used when the score plays.</span></div>
+            <div class="ctrl"><span class="k">Place</span><span>Left to right is time, and higher on the canvas is a higher note.</span></div>
             <div class="ctrl"><span class="k">Water</span><span>A threshold of agreement. At zero, every touch counts; at full, only the strongest peak is represented.</span></div>
-            <div class="ctrl"><span class="k">Ring</span><span>The cyan ring on the canvas marks your own touch.</span></div>
+            <div class="ctrl"><span class="k">Ring</span><span>The cyan ring on the canvas marks your own touch. It is dashed while you are still trying spots, and solid once locked in.</span></div>
 
             <h3>What this demonstrates</h3>
             <p>The single-player <a href="miro.html">Miro</a> lets you scribble alone. Here the rule is one person, one touch, and the crowd is real. The canvas stays open for a sitting. When a sitting closes it is kept, with its date and the names of everyone who touched it, and a new one opens. Each sitting is a piece of music with as many authors as it has touches.</p>
@@ -1184,7 +1218,7 @@
     <div class="start-card join-card" role="dialog" aria-labelledby="joinHead">
         <div class="h" id="joinHead">MI·CANVAS</div>
         <div class="s" id="joinSub">the standing canvas</div>
-        <p class="join-statement" id="joinStatement">You are about to help compose a piece of music. Your touch on the canvas will become part of a collective composition, and you will be registered as one of its co-authors.</p>
+        <p class="join-statement" id="joinStatement">You are about to help compose a piece of music. Your touch on the canvas will become part of a collective composition, and you will be registered as one of its co-authors. You can try as many spots as you like before you lock one in.</p>
         <div id="joinForm">
             <label class="join-label" for="nameInput">your name</label>
             <input type="text" id="nameInput" placeholder="Full name" autocomplete="name" maxlength="60">
@@ -1253,18 +1287,23 @@
 
             <div class="composition">
                 <div class="canvas-wrap" id="canvasWrap">
-                    <canvas class="draw-canvas" id="drawCanvas" tabindex="0" role="application" aria-label="The shared canvas. Arrow keys move a cursor; Enter places your one touch."></canvas>
+                    <canvas class="draw-canvas" id="drawCanvas" tabindex="0" role="application" aria-label="The shared canvas. Arrow keys move a cursor; Enter tries that spot. Nothing is placed until you press Lock it in."></canvas>
                     <div class="draw-prompt" id="drawPrompt">connecting to the canvas</div>
                 </div>
             </div>
 
-            <div class="transport">
+            <div class="transport" id="transport">
                 <button class="trans-btn" id="playBtn"><span class="led"></span>▶ SCAN</button>
                 <button class="trans-btn" id="stopBtn"><span class="led"></span>■ STOP</button>
                 <div class="transport-rule"></div>
                 <div class="status-strip" id="statusStrip" role="status"></div>
+                <div class="try-steps" id="tryBar" role="status" hidden>
+                    <div id="stepTry"><span class="n">2</span><span id="tryText"></span></div>
+                    <div id="stepLock"><span class="n">3</span><span id="lockText"></span></div>
+                </div>
                 <div class="transport-rule"></div>
                 <button class="trans-btn" id="joinBtn"><span class="led"></span>JOIN</button>
+                <button class="trans-btn lock-btn" id="lockBtn" hidden disabled><span class="led"></span>LOCK IT IN</button>
                 <button class="trans-btn" id="receiptBtn" hidden><span class="led"></span>RECEIPT</button>
             </div>
 
@@ -1518,19 +1557,36 @@
     // ============== DRAW CANVAS ==============
     function gridIdx(c, r) { return r * GRID_COLS + c; }
 
+    // `base` is the canvas as the server holds it. `grid` is what this page shows
+    // and plays: the same canvas, plus the one spot you are trying (`trial`), which
+    // exists only in this browser until it is locked in. `ownPending` covers the
+    // moment between locking in and the server's own word that the touch is there.
+    var base = new Float32Array(GRID_COLS * GRID_ROWS);
+    var trial = null, ownPending = null;
+
     // Add one person's touch at a grid cell. The same sum the server keeps.
-    function applyCell(col, row) {
+    function stamp(a, col, row) {
         for (var dy = -TOUCH_RADIUS; dy <= TOUCH_RADIUS; dy++) {
             for (var dx = -TOUCH_RADIUS; dx <= TOUCH_RADIUS; dx++) {
                 var c = col + dx, r = row + dy;
                 if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_ROWS) continue;
                 var dist = Math.sqrt(dx * dx + dy * dy);
                 if (dist > TOUCH_RADIUS) continue;
-                var idx = gridIdx(c, r);
-                grid[idx] += TOUCH_INTENSITY * Math.exp(-(dist * dist) / (TOUCH_RADIUS * 0.6));
-                if (grid[idx] > maxIntensity) maxIntensity = grid[idx];
+                a[gridIdx(c, r)] += TOUCH_INTENSITY * Math.exp(-(dist * dist) / (TOUCH_RADIUS * 0.6));
             }
         }
+    }
+    function compose() {
+        grid.set(base);
+        var t = trial || ownPending;
+        if (t) stamp(grid, t.col, t.row);
+        maxIntensity = 0;
+        for (var i = 0; i < grid.length; i++) if (grid[i] > maxIntensity) maxIntensity = grid[i];
+    }
+    // Which note of the scale a row plays: higher on the canvas is a higher note.
+    function pitchOf(row) {
+        var n = SCALE_AMIN.length;
+        return Math.max(0, Math.min(n - 1, Math.round((1 - row / (GRID_ROWS - 1)) * (n - 1))));
     }
 
     function addTouch(cx, cy) {
@@ -1832,6 +1888,14 @@
             ctx.beginPath(); ctx.arc((you.col + 0.5) * cellW, (you.row + 0.5) * cellH, cellW * 1.6, 0, Math.PI * 2); ctx.stroke();
             ctx.restore();
         }
+        var spot = trial || ownPending;
+        if (spot && you && !you.touched) {
+            ctx.save();
+            ctx.strokeStyle = '#7FE0F5'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+            ctx.shadowColor = 'rgba(80,200,230,0.9)'; ctx.shadowBlur = 8;
+            ctx.beginPath(); ctx.arc((spot.col + 0.5) * cellW, (spot.row + 0.5) * cellH, cellW * 1.6, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+        }
         if (kbCursor && you && !you.touched) {
             ctx.save();
             ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
@@ -1853,20 +1917,37 @@
         }
     }
 
-    // One touch each. A press on the canvas places it; there is no dragging.
+    // One touch each. A press on the canvas tries a spot: it is drawn and heard
+    // here and nowhere else, and another press moves it. Only LOCK IT IN sends it.
     var you = null;            // { name, touched, col, row } once joined
     var kbCursor = null;       // keyboard cursor, before the touch is placed
     var viewOnly = false;      // true when looking at a closed sitting
+    var locking = false;       // LOCK IT IN pressed, waiting for the canvas to answer
+    var lockTimer = null;
     function tryTouch(col, row) {
         if (viewOnly) { say('CLOSED', 'this sitting is finished'); return; }
         if (!you) { openJoin(); return; }
         if (you.touched) { say('PLACED', 'your touch is the ringed one'); return; }
         if (locked) { say('OFFLINE', 'the canvas is offline, come back soon'); return; }
-        if (!send({ t: 'touch', col: col, row: row })) say('OFFLINE', 'not connected, try again in a moment');
+        if (locking) return;
+        trial = { col: col, row: row }; tryNote = '';
+        compose(); afterEdit(); refreshStanding();
+        ping(row);
     }
-    // A tap or click places the touch. A swipe that starts on the canvas scrolls
+    function endLocking() { locking = false; if (lockTimer) { clearTimeout(lockTimer); lockTimer = null; } }
+    function lockIn() {
+        if (!trial || !you || you.touched || viewOnly || locking) return;
+        if (locked) { say('OFFLINE', 'the canvas is offline, come back soon'); return; }
+        if (!send({ t: 'touch', col: trial.col, row: trial.row })) {
+            say('OFFLINE', 'not connected, try again in a moment');
+            tryNote = 'not connected · your spot is still here'; refreshStanding(); return;
+        }
+        locking = true; tryNote = ''; refreshStanding();
+        lockTimer = setTimeout(function() { if (locking) { endLocking(); tryNote = 'no answer from the canvas · try again'; refreshStanding(); } }, 6000);
+    }
+    // A tap or click tries a spot. A swipe that starts on the canvas scrolls
     // the page instead (touch-action: pan-y), so a reader passing by on a phone
-    // neither gets stuck here nor spends their one touch by accident.
+    // does not get stuck here.
     var press = null;
     drawCanvas.addEventListener('pointerdown', function(e) {
         if (e.button) return;
@@ -1899,14 +1980,16 @@
 
     function afterEdit() {
         lcdVotes.textContent = String(voteCount);
-        canvasWrap.classList.toggle('has-marks', voteCount > 0 && !!(you && you.touched || !you || viewOnly));
+        canvasWrap.classList.toggle('has-marks', !!trial || !!ownPending || (voteCount > 0 && !!(you && you.touched || !you || viewOnly)));
         scopePeak.textContent = maxIntensity.toFixed(1);
         updateAboveCount();
         render2D();
         updateTerrainHeights();
         drawTape();
-        playBtn.disabled = (voteCount === 0);
+        playBtn.disabled = sonifying || !hasMarks();
     }
+    // Something to play: touches on the canvas, or the spot you are trying.
+    function hasMarks() { return voteCount > 0 || !!trial || !!ownPending; }
 
     function updateAboveCount() {
         var n = 0;
@@ -2233,8 +2316,22 @@
         }
     }
 
+    // One note, in the chosen voice, for the spot just tried.
+    function ping(row) {
+        ensureAudio(function() {
+            var ctx = audioCtx;
+            var master = ctx.createGain(); master.gain.value = 0.2;
+            master.connect(ctx.destination);
+            var delay = ctx.createDelay(1.0); delay.delayTime.value = 0.3;
+            var fb = ctx.createGain(); fb.gain.value = 0.2;
+            delay.connect(fb); fb.connect(master);
+            createVoice(ctx, soundType, SCALE_AMIN[pitchOf(row)], ctx.currentTime + 0.02, SCAN_DURATION / GRID_COLS, 0.09, master, delay);
+            setTimeout(function() { try { master.disconnect(); } catch (_) {} }, 2500);
+        });
+    }
+
     function sonify() {
-        if (sonifying || voteCount === 0) return;
+        if (sonifying || !hasMarks()) return;
         ensureAudio(function() {
             sonifying = true;
             playBtn.classList.add('live');
@@ -2271,8 +2368,7 @@
                         if (val <= 0) continue;
                         var norm = val / maxIntensity;
                         if (norm < waterLevel) continue;
-                        var fi = Math.round((1 - r / (GRID_ROWS - 1)) * (rows - 1));
-                        fi = Math.max(0, Math.min(rows - 1, fi));
+                        var fi = pitchOf(r);
                         if (norm > best[fi]) best[fi] = norm;
                     }
                     var nt = Math.max(ctx.currentTime, t0 + nextCol * colDur);
@@ -2300,7 +2396,7 @@
             scanProgress = -1;
             sonifying = false;
             playBtn.classList.remove('live');
-            playBtn.disabled = (voteCount === 0);
+            playBtn.disabled = !hasMarks();
             stopBtn.disabled = true;
             tapeRec.classList.remove('on');
             scopeLive.classList.remove('on');
@@ -2332,7 +2428,7 @@
         sonifying = false;
         scanProgress = -1;
         playBtn.classList.remove('live');
-        playBtn.disabled = (voteCount === 0);
+        playBtn.disabled = !hasMarks();
         stopBtn.disabled = true;
         tapeRec.classList.remove('on');
         scopeLive.classList.remove('on');
@@ -2459,6 +2555,14 @@
     var joinSmall = document.getElementById('joinSmall');
     var joinSub = document.getElementById('joinSub');
     var names = [], oldestSeen = null, waitingToJoin = false;
+    var tryBar = document.getElementById('tryBar');
+    var tryText = document.getElementById('tryText');
+    var lockBtn = document.getElementById('lockBtn');
+    var stepTry = document.getElementById('stepTry');
+    var stepLock = document.getElementById('stepLock');
+    var lockText = document.getElementById('lockText');
+    var transport = document.getElementById('transport');
+    var tryNote = '';          // a problem to show in the try bar (not connected, no answer)
     var serverV = 0;           // 2 or more: the server keeps emails and claim-code fingerprints
     var pendingCode = null;    // the code sent with a join that has not been answered yet
 
@@ -2517,10 +2621,11 @@
         else if (!wsOpen) drawPrompt.textContent = configured ? 'connecting to the canvas' : 'the canvas is not connected yet';
         else if (locked) drawPrompt.textContent = 'the canvas is offline';
         else if (!you) drawPrompt.textContent = 'join to place your touch';
-        else if (!you.touched) drawPrompt.textContent = 'touch once to place your voice';
+        else if (!you.touched) drawPrompt.textContent = 'tap anywhere to try a spot';
         else drawPrompt.textContent = '';
-        // the prompt sits over the canvas until you have nothing left to do
-        var showPrompt = !!drawPrompt.textContent && !(you && you.touched);
+        refreshTryBar();
+        // the prompt sits over the canvas until there is a spot on it to look at
+        var showPrompt = !!drawPrompt.textContent && !(you && you.touched) && !trial && !ownPending;
         drawPrompt.style.opacity = showPrompt ? '1' : '0';
         drawPrompt.style.color = voteCount > 0 ? 'rgba(255,255,255,0.85)' : '';
         drawPrompt.style.textShadow = voteCount > 0 ? '0 1px 6px rgba(0,0,0,0.7)' : '';
@@ -2528,16 +2633,42 @@
         if (!wsOpen) say(configured ? 'OFFLINE' : 'NOT SET UP', configured ? 'trying to reach the canvas' : 'no server address yet');
         else if (locked) say('OFFLINE', 'the canvas is offline, come back soon');
         else if (!you) say('OPEN', 'join to add your touch');
-        else if (!you.touched) say(you.name.toUpperCase(), 'touch the canvas once');
+        else if (!you.touched) say(you.name.toUpperCase(), trial ? 'trying a spot · lock it in when it sounds right' : 'tap the canvas to try a spot');
         else say(you.name.toUpperCase(), 'your touch is ringed · press scan');
     }
+    // The path from joining to a locked touch: try a spot, then lock it in.
+    // Two short lines take the place of the status strip, and LOCK IT IN takes
+    // the slot where JOIN was and RECEIPT will be.
+    function refreshTryBar() {
+        var show = !!you && !you.touched && !viewOnly;
+        tryBar.hidden = !show; lockBtn.hidden = !show;
+        transport.classList.toggle('trying', show);
+        if (!show) return;
+        var ready = wsOpen && !locked;
+        stepTry.className = trial ? '' : 'now';
+        stepLock.className = trial && ready && !locking ? 'now' : (trial ? '' : 'later');
+        lockBtn.disabled = !trial || locking || !ready;
+        lockBtn.lastChild.textContent = locking ? 'LOCKING' : 'LOCK IT IN';
+        tryText.textContent = trial
+            ? 'trying ' + SCALE_NAMES[pitchOf(trial.row)] + ' at ' + (trial.col / GRID_COLS * SCAN_DURATION).toFixed(1) + ' s · tap to move, scan to hear'
+            : 'tap the canvas to try a spot';
+        if (tryNote) lockText.textContent = tryNote;
+        else if (!wsOpen) lockText.textContent = trial ? 'reconnecting · your spot is still here' : 'reconnecting to the canvas';
+        else if (locked) lockText.textContent = 'the canvas is offline for a moment';
+        else if (locking) lockText.textContent = 'locking your touch in';
+        else if (!trial) lockText.textContent = 'then lock it in. until then nothing is placed';
+        else lockText.textContent = 'lock it in when it sounds right · it is final';
+    }
+    lockBtn.addEventListener('click', lockIn);
     function setCounts() {
         lcdAuthors.textContent = String(authors);
         regCount.textContent = String(authors);
     }
     function applyState(s) {
-        grid.set(decodeGrid(s.grid));
-        maxIntensity = s.max; voteCount = s.touches; authors = s.authors; locked = !!s.locked;
+        base.set(decodeGrid(s.grid));
+        voteCount = s.touches; authors = s.authors; locked = !!s.locked;
+        ownPending = null;                           // a full state already holds every touch
+        if (s.sitting !== sittingNo) trial = null;   // a new sitting: an old spot belongs to no canvas
         if (!viewOnly) serverV = s.v || 0;
         if (s.sitting !== sittingNo) { sittingNo = s.sitting; names = []; oldestSeen = null; if (!viewOnly) loadNames(false); }
         var bits = ['sitting ' + s.sitting];
@@ -2546,6 +2677,8 @@
         sittingInfo.textContent = bits.join(' · ');
         joinSub.textContent = 'the standing canvas · sitting ' + s.sitting;
         if ('you' in s) you = s.you;
+        if (!you || you.touched) { trial = null; endLocking(); }
+        compose();
         setCounts(); afterEdit(); refreshStanding(); refreshJoinCard();
     }
 
@@ -2597,7 +2730,8 @@
         if (m.t === 'state') { applyState(m); }
         else if (m.t === 'batch') { m.events.forEach(handle); }
         else if (m.t === 'touch') {
-            applyCell(m.col, m.row); voteCount = m.touches;
+            if (ownPending && you && m.name === you.name && m.col === ownPending.col && m.row === ownPending.row) ownPending = null;
+            stamp(base, m.col, m.row); compose(); voteCount = m.touches;
             names.forEach(function(n) { if (n.name === m.name) n.touched = 1; });
             afterEdit(); refreshStanding(); renderNames();
         }
@@ -2617,7 +2751,9 @@
         }
         else if (m.t === 'placed') {
             if (you) { you.touched = true; you.col = m.col; you.row = m.row; you.at = m.at || null; }
-            kbCursor = null; afterEdit(); refreshStanding();
+            // keep the mark on screen until the canvas sends the touch round to everyone, this page included
+            ownPending = { col: m.col, row: m.row }; trial = null; endLocking(); tryNote = '';
+            kbCursor = null; compose(); afterEdit(); refreshStanding();
             openReceipt();
         }
         else if (m.t === 'title') { var parts = sittingInfo.textContent.split(' · '); var at = -1; parts.forEach(function(x, i) { if (x.toLowerCase().indexOf('sitting ') === 0) at = i; }); if (at >= 0) parts = parts.slice(at); if (m.title) parts.unshift(m.title); sittingInfo.textContent = parts.join(' · '); }
@@ -2625,7 +2761,10 @@
         else if (m.t === 'error') {
             waitingToJoin = false;
             if (startOverlay.style.display !== 'none') joinError.textContent = m.msg; else say('NOTE', m.msg);
-            if (m.code === 'touched' && you) { you.touched = true; refreshStanding(); }
+            if (locking) endLocking();
+            if (you && !you.touched) tryNote = m.msg;   // the two lines stand where the status strip was
+            if (m.code === 'touched' && you) { you.touched = true; trial = null; tryNote = ''; compose(); afterEdit(); }
+            refreshStanding();
         }
     }
     function connect() {
@@ -2651,7 +2790,7 @@
             joinForm.hidden = true; joinSmall.hidden = true; lookBtn.hidden = true;
             joinStatement.textContent = you.touched
                 ? 'Welcome back, ' + you.name + '. Your touch is on the canvas, ringed in cyan.'
-                : 'Welcome back, ' + you.name + '. You have joined but not yet touched the canvas. You have one touch.';
+                : 'Welcome back, ' + you.name + '. You have joined but not yet locked in a touch. Try as many spots as you like, then lock one in.';
             startBtn.textContent = 'open the canvas';
         } else {
             joinForm.hidden = false; joinSmall.hidden = false; lookBtn.hidden = false;
