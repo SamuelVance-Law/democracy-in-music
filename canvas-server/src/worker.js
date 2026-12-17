@@ -1,13 +1,17 @@
 // Standing Miro canvas: Democracy in Music.
 //
 // One Durable Object ("Canvas") holds a single shared canvas. Anyone may join
-// with a name and place one touch. The canvas stays open for as long as its
-// keeper likes; closing it archives the sitting (terrain, title, co-authors)
-// and opens a fresh one.
+// with a name and an email and place one touch. The canvas stays open for as
+// long as its keeper likes; closing it archives the sitting (terrain, title,
+// co-authors) and opens a fresh one.
+//
+// The name is public. The email is private: it is only ever sent to the keeper.
+// Each co-author also holds a claim code that their browser made up. The server
+// is given only its SHA-256 fingerprint, so it can check a code but not show one.
 //
 // Public:   GET /state  /registry  /sittings  /sitting/N  /export/manifest
 //           /export/credits  /healthz      WebSocket: /ws
-// Keeper:   POST /admin/{title,lock,remove,close}   GET /admin/check
+// Keeper:   POST /admin/{title,lock,remove,close,verify}   GET /admin/{check,contacts}
 //           (header "Authorization: Bearer <ADMIN_KEY>"; set ADMIN_KEY as a
 //           secret on the Worker. Without it the keeper routes are closed.)
 
@@ -15,7 +19,8 @@ import { DurableObject } from 'cloudflare:workers';
 
 const COLS = 64, ROWS = 24;            // same grid as the single-player Miro
 const TOUCH_RADIUS = 3, TOUCH_INTENSITY = 1.0;
-const NAME_MAX = 60;
+const NAME_MAX = 60, EMAIL_MAX = 254;
+const JOIN_VERSION = 2;                // 2: joining needs an email and a claim-code fingerprint
 const JOINS_PER_HOUR_PER_ADDRESS = 40; // a classroom shares one address; a troll gets tired
 const MSGS_PER_10S = 40;               // per connection
 
@@ -43,6 +48,20 @@ function cleanName(raw) {
   if (typeof raw !== 'string') return '';
   return raw.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202F\u2066-\u2069]/g, ' ')
             .replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+}
+function cleanEmail(raw) {
+  if (typeof raw !== 'string') return '';
+  const e = raw.trim();
+  return e.length <= EMAIL_MAX && /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;.]{2,}$/.test(e) && !/[\u0000-\u001F\u007F]/.test(e) ? e : '';
+}
+// A claim code as a person might type it back: any case, with or without the
+// dashes, and the look-alike letters read as the digits they resemble.
+function normalCode(raw) {
+  return String(raw || '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+}
+async function fingerprint(code) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('dim-canvas:' + normalCode(code)));
+  return Array.from(new Uint8Array(d), b => b.toString(16).padStart(2, '0')).join('');
 }
 function randomId(bytes = 6) {
   const a = new Uint8Array(bytes); crypto.getRandomValues(a);
@@ -72,6 +91,9 @@ export class Canvas extends DurableObject {
       joined_at TEXT NOT NULL, col INTEGER, row INTEGER, touched_at TEXT,
       PRIMARY KEY (sitting, cid))`);
     this.sql.exec(`CREATE INDEX IF NOT EXISTS contributors_order ON contributors (sitting, joined_at)`);
+    // Added after the first deploy; on a table that already has them these simply fail.
+    for (const col of ['email TEXT', 'proof TEXT']) { try { this.sql.exec(`ALTER TABLE contributors ADD COLUMN ${col}`); } catch (_) {} }
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS contributors_proof ON contributors (proof)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS sittings (
       no INTEGER PRIMARY KEY, title TEXT, opened_at TEXT, closed_at TEXT,
       grid BLOB, touches INTEGER, authors INTEGER)`);
@@ -118,13 +140,14 @@ export class Canvas extends DurableObject {
     return {
       cols: COLS, rows: ROWS, grid: b64(this.grid), max: this.max,
       touches: this.touches, authors: this.authors,
-      sitting: this.sitting, title: this.title, openedAt: this.openedAt, locked: this.locked
+      sitting: this.sitting, title: this.title, openedAt: this.openedAt, locked: this.locked,
+      v: JOIN_VERSION
     };
   }
   who(cid) {
     if (!cid) return null;
-    const r = this.sql.exec(`SELECT name, col, row FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, cid).toArray()[0];
-    return r ? { name: r.name, touched: r.col !== null, col: r.col, row: r.row } : null;
+    const r = this.sql.exec(`SELECT name, col, row, touched_at AS at FROM contributors WHERE sitting = ? AND cid = ?`, this.sitting, cid).toArray()[0];
+    return r ? { name: r.name, touched: r.col !== null, col: r.col, row: r.row, at: r.at } : null;
   }
   broadcast(msg, except) {
     const s = JSON.stringify(msg);
@@ -168,8 +191,8 @@ export class Canvas extends DurableObject {
       if (p === '/registry') return this.registry(url);
       if (p === '/sittings') return json({ current: this.sitting, sittings: this.sql.exec(`SELECT no, title, opened_at AS openedAt, closed_at AS closedAt, touches, authors FROM sittings ORDER BY no DESC`).toArray() });
       if (p.startsWith('/sitting/')) return this.archived(parseInt(p.slice(9), 10));
-      if (p === '/export/manifest') return this.manifest();
-      if (p === '/export/credits') return this.credits();
+      if (p === '/export/manifest') return this.manifest(url);
+      if (p === '/export/credits') return this.credits(url);
     }
     if (p.startsWith('/admin/')) return this.admin(request, p.slice(7));
     return json({ error: 'not found' }, 404);
@@ -192,19 +215,35 @@ export class Canvas extends DurableObject {
     const names = this.sql.exec(`SELECT name FROM contributors WHERE sitting = ? AND col IS NOT NULL ORDER BY joined_at`, no).toArray().map(r => r.name);
     return json({ cols: COLS, rows: ROWS, grid: b64(g), max, touches: s.touches, authors: s.authors, sitting: s.no, title: s.title, openedAt: s.openedAt, closedAt: s.closedAt, names });
   }
-  manifest() {
-    const list = this.sql.exec(`SELECT name, joined_at AS joinedAt, col, row, touched_at AS touchedAt FROM contributors WHERE sitting = ? ORDER BY joined_at`, this.sitting).toArray();
+  // The open sitting, or a closed one with ?sitting=N.
+  sittingRecord(url) {
+    const asked = parseInt(url.searchParams.get('sitting') || '', 10);
+    if (!Number.isInteger(asked) || asked === this.sitting) return { no: this.sitting, title: this.title, openedAt: this.openedAt, closedAt: null, touches: this.touches, grid: this.grid };
+    const s = this.sql.exec(`SELECT no, title, opened_at AS openedAt, closed_at AS closedAt, grid, touches FROM sittings WHERE no = ?`, asked).toArray()[0];
+    if (!s) return null;
+    return { ...s, grid: new Float32Array(s.grid instanceof ArrayBuffer ? s.grid : new Uint8Array(s.grid).buffer) };
+  }
+  // The public record of a sitting. Each co-author's line carries the fingerprint
+  // of their claim code, so a kept copy of this file can settle a claim by itself.
+  // No email is ever in it.
+  manifest(url) {
+    const s = this.sittingRecord(url);
+    if (!s) return json({ error: 'not found' }, 404);
+    const list = this.sql.exec(`SELECT name, joined_at AS joinedAt, col, row, touched_at AS touchedAt, proof FROM contributors WHERE sitting = ? ORDER BY joined_at`, s.no).toArray();
     return json({
-      session: { sitting: this.sitting, title: this.title || 'Untitled Composition', openedAt: this.openedAt, exportedAt: new Date().toISOString(), totalContributors: list.length, totalTouches: this.touches },
+      session: { sitting: s.no, title: s.title || 'Untitled Composition', openedAt: s.openedAt, closedAt: s.closedAt, exportedAt: new Date().toISOString(), totalContributors: list.length, totalTouches: s.touches },
       contributors: list,
       statement: `This composition was collectively created by ${list.length} participants. Each contributor listed placed one touch on a shared canvas. All contributors are co-authors of this work.`,
-      grid: { cols: COLS, rows: ROWS, data: Array.from(this.grid) }
-    }, 200, { 'Content-Disposition': `attachment; filename="miro-sitting-${this.sitting}.json"` });
+      proof: 'Each "proof" is the SHA-256 of the text "dim-canvas:" followed by that co-author\'s claim code, in capitals with the dashes taken out. Only the co-author holds the code.',
+      grid: { cols: COLS, rows: ROWS, data: Array.from(s.grid) }
+    }, 200, { 'Content-Disposition': `attachment; filename="miro-sitting-${s.no}.json"` });
   }
-  credits() {
-    const names = this.sql.exec(`SELECT name FROM contributors WHERE sitting = ? ORDER BY joined_at`, this.sitting).toArray();
-    const lines = [this.title || 'Untitled Composition', `Sitting ${this.sitting}, opened ${this.openedAt.slice(0, 10)}`, '', `${names.length} Co-Authors:`, '', ...names.map((c, i) => `${i + 1}. ${c.name}`), '', `Total touches: ${this.touches}`];
-    return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="miro-credits-sitting-${this.sitting}.txt"`, ...CORS } });
+  credits(url) {
+    const s = this.sittingRecord(url);
+    if (!s) return json({ error: 'not found' }, 404);
+    const names = this.sql.exec(`SELECT name FROM contributors WHERE sitting = ? ORDER BY joined_at`, s.no).toArray();
+    const lines = [s.title || 'Untitled Composition', `Sitting ${s.no}, opened ${s.openedAt.slice(0, 10)}`, '', `${names.length} Co-Authors:`, '', ...names.map((c, i) => `${i + 1}. ${c.name}`), '', `Total touches: ${s.touches}`];
+    return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="miro-credits-sitting-${s.no}.txt"`, ...CORS } });
   }
 
   async admin(request, action) {
@@ -212,6 +251,12 @@ export class Canvas extends DurableObject {
     if (!this.env.ADMIN_KEY) return json({ error: 'The keeper routes are closed: no ADMIN_KEY is set on the Worker.' }, 403);
     if (!sameKey(auth.replace(/^Bearer\s+/i, ''), this.env.ADMIN_KEY)) return json({ error: 'wrong key' }, 401);
     if (action === 'check' && request.method === 'GET') return json({ ok: true, ...this.publicState(), grid: undefined });
+    if (action === 'contacts' && request.method === 'GET') {   // the private side of the registry: who to write to
+      const asked = parseInt(new URL(request.url).searchParams.get('sitting') || '', 10);
+      const no = Number.isInteger(asked) ? asked : this.sitting;
+      const rows = this.sql.exec(`SELECT pid AS id, name, email, joined_at AS joinedAt, col, row, touched_at AS touchedAt, proof IS NOT NULL AS hasCode FROM contributors WHERE sitting = ? ORDER BY joined_at`, no).toArray();
+      return json({ sitting: no, contacts: rows }, 200, { 'Cache-Control': 'no-store' });
+    }
     if (request.method !== 'POST') return json({ error: 'not found' }, 404);
     let body = {}; try { body = await request.json(); } catch (_) {}
 
@@ -237,6 +282,12 @@ export class Canvas extends DurableObject {
       this.resync();
       return json({ ok: true, authors: this.authors, touches: this.touches });
     }
+    if (action === 'verify') {        // does this claim code belong to a co-author, in any sitting?
+      const code = normalCode(body.code);
+      if (code.length < 12) return json({ ok: true, match: null });
+      const r = this.sql.exec(`SELECT sitting, name, email, joined_at AS joinedAt, col, row, touched_at AS touchedAt FROM contributors WHERE proof = ?`, await fingerprint(code)).toArray()[0];
+      return json({ ok: true, match: r || null }, 200, { 'Cache-Control': 'no-store' });
+    }
     if (action === 'close') {         // archive this sitting and open the next
       const closedAt = new Date().toISOString();
       this.sql.exec(`INSERT INTO sittings (no, title, opened_at, closed_at, grid, touches, authors) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -253,7 +304,7 @@ export class Canvas extends DurableObject {
   }
 
   async webSocketMessage(ws, raw) {
-    if (typeof raw !== 'string' || raw.length > 600) return;
+    if (typeof raw !== 'string' || raw.length > 1200) return;
     const a = ws.deserializeAttachment() || {};
     const now = Date.now();
     if (now - a.w > 10000) { a.w = now; a.n = 0; }
@@ -276,8 +327,15 @@ export class Canvas extends DurableObject {
       if (!name) return send({ t: 'error', code: 'name', msg: 'Please enter a name.' });
       if (this.locked) return send({ t: 'error', code: 'locked', msg: 'The canvas is offline. Come back soon.' });
       const existing = this.who(a.cid);
-      if (existing) {                  // same browser again: keep their place, allow a new spelling until they touch
-        if (!existing.touched && existing.name !== name) this.sql.exec(`UPDATE contributors SET name = ? WHERE sitting = ? AND cid = ?`, name, this.sitting, a.cid);
+      if (existing && existing.touched) return send({ t: 'joined', you: existing });   // their place is settled
+      // A page loaded before email was asked for sends neither of these.
+      if (m.email === undefined || m.proof === undefined) return send({ t: 'error', code: 'old-page', msg: 'This page is out of date. Reload it and try again.' });
+      const email = cleanEmail(m.email);
+      if (!email) return send({ t: 'error', code: 'email', msg: 'Please enter an email address we can reach you at.' });
+      const proof = typeof m.proof === 'string' && /^[0-9a-f]{64}$/.test(m.proof) ? m.proof : '';
+      if (!proof) return send({ t: 'error', code: 'proof', msg: 'Something went wrong. Reload the page and try again.' });
+      if (existing) {                  // same browser again, before touching: keep their place, allow corrections
+        this.sql.exec(`UPDATE contributors SET name = ?, email = ?, proof = ? WHERE sitting = ? AND cid = ?`, name, email, proof, this.sitting, a.cid);
         return send({ t: 'joined', you: this.who(a.cid) });
       }
       const recent = (this.joins.get(a.addr) || []).filter(t => now - t < 3600000);
@@ -285,9 +343,9 @@ export class Canvas extends DurableObject {
       if (recent.length >= limit) return send({ t: 'error', code: 'busy', msg: 'A lot of people have joined from your network in the last hour. Try again later.' });
       recent.push(now); this.joins.set(a.addr, recent);
       const pid = randomId(), joinedAt = new Date().toISOString();
-      this.sql.exec(`INSERT INTO contributors (sitting, cid, pid, name, joined_at) VALUES (?, ?, ?, ?, ?)`, this.sitting, a.cid, pid, name, joinedAt);
+      this.sql.exec(`INSERT INTO contributors (sitting, cid, pid, name, joined_at, email, proof) VALUES (?, ?, ?, ?, ?, ?, ?)`, this.sitting, a.cid, pid, name, joinedAt, email, proof);
       this.authors += 1; this.put('authors', this.authors);
-      send({ t: 'joined', you: { name, touched: false, col: null, row: null } });
+      send({ t: 'joined', you: { name, touched: false, col: null, row: null, at: null } });
       this.queue({ t: 'author', id: pid, name, joinedAt, authors: this.authors });
       return;
     }
@@ -298,11 +356,12 @@ export class Canvas extends DurableObject {
       const me = this.who(a.cid);
       if (!me) return send({ t: 'error', code: 'not-joined', msg: 'Join with your name first.' });
       if (me.touched) return send({ t: 'error', code: 'touched', msg: 'You have already placed your touch.' });
-      this.sql.exec(`UPDATE contributors SET col = ?, row = ?, touched_at = ? WHERE sitting = ? AND cid = ?`, m.col, m.row, new Date().toISOString(), this.sitting, a.cid);
+      const at = new Date().toISOString();
+      this.sql.exec(`UPDATE contributors SET col = ?, row = ?, touched_at = ? WHERE sitting = ? AND cid = ?`, m.col, m.row, at, this.sitting, a.cid);
       this.applyTouch(m.col, m.row, +1);
       this.touches += 1;
       this.saveGrid();
-      send({ t: 'placed', col: m.col, row: m.row });
+      send({ t: 'placed', col: m.col, row: m.row, at });
       this.queue({ t: 'touch', col: m.col, row: m.row, name: me.name, touches: this.touches, max: this.max });
       return;
     }

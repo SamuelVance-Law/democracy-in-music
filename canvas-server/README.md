@@ -1,6 +1,6 @@
 # The standing canvas (server)
 
-One shared Miro canvas for democracyinmusic.com. Anyone can join with a name and place one touch. The canvas and its registry of co-authors are kept by a single Cloudflare Durable Object, so it runs on Cloudflare's free plan, never sleeps and survives restarts and redeploys.
+One shared Miro canvas for democracyinmusic.com. Anyone can join with a name and an email and place one touch. The canvas and its registry of co-authors are kept by a single Cloudflare Durable Object, so it runs on Cloudflare's free plan, never sleeps and survives restarts and redeploys.
 
 The pages that talk to it live in the site itself: `canvas.html` (the canvas), `keeper.html` (your controls) and `canvas-config.js` (the server's address).
 
@@ -18,9 +18,11 @@ From then on every push to the repository redeploys the Worker. The canvas and t
 
 - **Title** the sitting.
 - **Pause** the canvas: nobody can join or touch, everyone can still look and listen.
-- **Remove a name.** That person's touch leaves the terrain with it.
+- **Remove a name.** That person's touch leaves the terrain with it, and so do their email and claim code.
+- **See the emails**, which nobody else can, and download them as a contact list for any sitting.
+- **Check a claim code.** If someone says a mark is theirs, they give you their code and the page tells you whose it is.
 - **Close the sitting.** It is kept as a finished piece, with its terrain, title and names, and an empty canvas opens where everyone may touch again. This cannot be undone.
-- Download the manifest (JSON) or the credits (text).
+- Download the manifest (JSON) or the credits (text), for the open sitting or a closed one.
 
 A sitting lasts until you close it. There is no timer.
 
@@ -33,7 +35,17 @@ A sitting lasts until you close it. There is no timer.
 
 ## What is stored
 
-For each person: the name they typed, the time they joined, the cell they touched, and their browser's random id. Nothing else. Names and touches are public. Removing a name deletes all of it.
+For each person: the name they typed, their email, the time they joined, the cell they touched and when, their browser's random id, and the fingerprint of their claim code. Nothing else. Removing a name deletes all of it.
+
+Names and touches are public. The email is private. It is asked for so that a co-author can be reached about the work, and it is only ever sent to the keeper routes, which need the key. It is not in the registry, the manifest, the credits or anything other visitors are sent. The address is not checked by sending mail to it, so a mistyped one is stored as typed.
+
+## Claim codes
+
+When someone joins, their browser makes up a sixteen-character code and sends the server only its SHA-256 fingerprint. Once their touch is placed the page shows them the code and asks them to keep it. The server never sees the code itself, so it cannot show it again or make one up for somebody.
+
+The fingerprint is public. It sits beside each name in the manifest, which means a kept copy of the manifest can settle a claim without the server: take the code in capitals with the dashes removed, put `dim-canvas:` in front of it, and the SHA-256 of that text should be the fingerprint on that person's line. The keeper page does this check for you.
+
+A code proves that whoever holds it placed that mark. It does not say who they are. That is what the email is for.
 
 ## Free plan
 
@@ -47,8 +59,8 @@ At the time of writing Cloudflare's free plan allows 100,000 Durable Object requ
 | `/state` | The canvas as it stands (JSON) |
 | `/registry` | Names, newest first, in pages |
 | `/sittings`, `/sitting/N` | Closed sittings |
-| `/export/manifest`, `/export/credits` | Downloads for the open sitting |
-| `/admin/...` | Keeper actions; need the key |
+| `/export/manifest`, `/export/credits` | Downloads for the open sitting, or a closed one with `?sitting=N` |
+| `/admin/...` | Keeper actions; need the key. `/admin/contacts` lists the emails and `/admin/verify` checks a claim code |
 | `/healthz` | Answers `ok` |
 
 ## Working on it locally (optional)

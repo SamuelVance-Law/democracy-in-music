@@ -22,7 +22,7 @@
         h2 { font-size: 9px; font-weight: 800; letter-spacing: 2.4px; text-transform: uppercase; color: var(--ink-mid); margin: 22px 0 8px; }
         h2:first-child { margin-top: 0; }
         p.note { font-family: 'EB Garamond', Georgia, serif; font-style: italic; font-size: 15px; line-height: 1.5; color: var(--ink-soft); margin-bottom: 10px; }
-        input[type=text], input[type=password] { width: 100%; font: 500 15px 'Hanken Grotesk', sans-serif; padding: 10px 12px; border: 0; border-radius: 6px; background: var(--cream-deep); color: var(--ink); box-shadow: inset 0 1px 2px rgba(0,0,0,0.18); }
+        input[type=text], input[type=password], input[type=number] { width: 100%; font: 500 15px 'Hanken Grotesk', sans-serif; padding: 10px 12px; border: 0; border-radius: 6px; background: var(--cream-deep); color: var(--ink); box-shadow: inset 0 1px 2px rgba(0,0,0,0.18); }
         .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
         .row input { flex: 1; min-width: 180px; }
         button { font: 800 10px 'Hanken Grotesk', sans-serif; letter-spacing: 1.6px; text-transform: uppercase; padding: 11px 16px; border: 0; border-radius: 5px; cursor: pointer; background: var(--ink); color: var(--yellow); }
@@ -37,6 +37,13 @@
         .n { display: flex; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px dashed rgba(0,0,0,0.10); font-family: 'JetBrains Mono', monospace; font-size: 12px; }
         .n .nm { flex: 1; overflow-wrap: anywhere; }
         .n .when { font-size: 9px; color: var(--ink-mid); white-space: nowrap; }
+        .n .em { display: block; font-size: 10px; color: var(--ink-mid); margin-top: 2px; }
+        .n .em a { color: inherit; }
+        .found { font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.7; margin-top: 10px; overflow-wrap: anywhere; }
+        .found b { font-weight: 700; }
+        .found a { color: inherit; }
+        .row label.small { font: 800 9px 'Hanken Grotesk', sans-serif; letter-spacing: 1.6px; text-transform: uppercase; color: var(--ink-mid); }
+        .row input.short { flex: 0 0 90px; min-width: 90px; }
         .n.pending .nm { opacity: 0.55; }
         .n button { padding: 6px 10px; font-size: 9px; }
         #msg { min-height: 18px; font-size: 12px; font-weight: 700; margin-top: 10px; }
@@ -82,9 +89,17 @@
             <button class="plain" id="lock">take the canvas offline</button>
 
             <h2>names, newest first</h2>
-            <p class="note">Removing a name takes that person's touch out of the terrain as well. Press remove, then press it again to confirm.</p>
+            <p class="note">Removing a name takes that person's touch out of the terrain as well, and their email and claim code with it. Press remove, then press it again to confirm.</p>
             <div class="names" id="names"></div>
-            <div class="row"><button class="plain" id="more" hidden>earlier names</button><button class="plain" id="refresh">refresh</button></div>
+            <div class="row"><button class="plain" id="more" hidden>earlier names</button><button class="plain" id="refresh">refresh</button><button class="plain" id="emails">show emails</button></div>
+
+            <h2>check a claim code</h2>
+            <p class="note">Every co-author is given a code when their touch is placed. If someone says a mark is theirs, ask for the code and check it here. It looks through every sitting.</p>
+            <div class="row">
+                <input type="text" id="code" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
+                <button class="plain" id="checkCode">check</button>
+            </div>
+            <div class="found" id="found" role="status"></div>
 
             <h2>close the sitting</h2>
             <p class="note">Closing keeps this sitting as a finished piece, with its terrain, title and names, and opens an empty canvas where everyone may touch again. It cannot be undone.</p>
@@ -94,7 +109,12 @@
             </div>
 
             <h2>keep a copy</h2>
-            <div class="links"><a id="xManifest" href="#">manifest (JSON)</a><a id="xCredits" href="#">credits (text)</a></div>
+            <p class="note">The manifest and the credits are public: names, touches and the fingerprint of each claim code, never an email. The contact list holds the emails and is for you alone. Keep copies somewhere of your own, since the server holds the only other one.</p>
+            <div class="row">
+                <label class="small" for="copySitting">sitting</label>
+                <input type="number" class="short" id="copySitting" min="1" step="1">
+            </div>
+            <div class="links" style="margin-top:10px"><a id="xManifest" href="#">manifest (JSON)</a><a id="xCredits" href="#">credits (text)</a><a id="xContacts" href="#">contact list (CSV)</a></div>
         </div>
 
         <div id="msg" role="status"></div>
@@ -108,7 +128,7 @@
     var $ = function(id) { return document.getElementById(id); };
     var key = '';
     try { key = sessionStorage.getItem('dim-keeper-key') || ''; } catch (_) {}
-    var names = [], oldest = null, locked = false;
+    var names = [], oldest = null, locked = false, sitting = 0, emails = null;   // emails: by id, once asked for
 
     function msg(text, bad) { $('msg').textContent = text; $('msg').className = bad ? 'bad' : ''; }
     function call(path, body) {
@@ -128,6 +148,7 @@
     }
     function showState(s) {
         $('sSitting').textContent = s.sitting; $('sAuthors').textContent = s.authors; $('sTouches').textContent = s.touches;
+        if (s.sitting !== sitting) { sitting = s.sitting; $('copySitting').value = sitting; $('copySitting').max = sitting; copyLinks(); }
         locked = !!s.locked; $('sState').textContent = locked ? 'offline' : 'open';
         $('lock').textContent = locked ? 'bring the canvas back' : 'take the canvas offline';
         if (document.activeElement !== $('title')) $('title').value = s.title || '';
@@ -138,6 +159,11 @@
         names.forEach(function(n) {
             var row = document.createElement('div'); row.className = 'n' + (n.touched ? '' : ' pending');
             var nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = n.name + (n.touched ? '' : ' (joined, no touch yet)');
+            if (emails) {
+                var em = document.createElement('span'); em.className = 'em';
+                if (emails[n.id]) { var ma = document.createElement('a'); ma.href = 'mailto:' + emails[n.id]; ma.textContent = emails[n.id]; em.appendChild(ma); } else em.textContent = 'no email on record';
+                nm.appendChild(em);
+            }
             var when = document.createElement('span'); when.className = 'when'; when.textContent = n.joinedAt.slice(0, 16).replace('T', ' ');
             var b = document.createElement('button'); b.className = 'plain'; b.textContent = 'remove';
             twice(b, 'remove', 'really remove?', function() {
@@ -158,14 +184,25 @@
         });
     }
     function refresh(withNames) {
-        return call('check').then(function(s) { showState(s); if (withNames !== false) return loadNames(false); });
+        return call('check').then(function(s) { showState(s); if (withNames !== false) return loadNames(false).then(function() { if (emails) return loadEmails(); }); });
     }
+    // The emails come only through the keeper routes, and only when asked for.
+    function loadEmails() {
+        return call('contacts').then(function(d) { emails = {}; d.contacts.forEach(function(c) { emails[c.id] = c.email || ''; }); renderNames(); });
+    }
+    function copySitting() { var n = parseInt($('copySitting').value, 10); return n >= 1 && n <= sitting ? n : sitting; }
+    function copyLinks() {
+        var q = '?sitting=' + copySitting();
+        $('xManifest').href = SERVER + '/export/manifest' + q; $('xCredits').href = SERVER + '/export/credits' + q;
+    }
+    function csvCell(v) { v = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }
+    function when(iso) { return iso ? iso.slice(0, 16).replace('T', ' ') + ' UTC' : ''; }
     function open() {
         if (!/^https?:\/\//.test(SERVER) || SERVER.indexOf('YOUR-SUBDOMAIN') !== -1) { msg('No server address yet. Set it in canvas-config.js.', true); return; }
         refresh().then(function() {
             try { sessionStorage.setItem('dim-keeper-key', key); } catch (_) {}
             $('gate').hidden = true; $('panel').hidden = false; msg('');
-            $('xManifest').href = SERVER + '/export/manifest'; $('xCredits').href = SERVER + '/export/credits';
+            copyLinks();
         }).catch(function(e) { msg(e.message === 'wrong key' ? 'That is not the key.' : e.message, true); });
     }
     $('enter').addEventListener('click', function() { key = $('key').value.trim(); open(); });
@@ -174,6 +211,43 @@
     $('lock').addEventListener('click', function() { call('lock', { locked: !locked }).then(function(d) { msg(d.locked ? 'The canvas is offline.' : 'The canvas is open again.'); refresh(false); }).catch(function(e) { msg(e.message, true); }); });
     $('refresh').addEventListener('click', function() { refresh().then(function() { msg('Up to date.'); }).catch(function(e) { msg(e.message, true); }); });
     $('more').addEventListener('click', function() { loadNames(true); });
+    $('emails').addEventListener('click', function() {
+        if (emails) { emails = null; $('emails').textContent = 'show emails'; renderNames(); return; }
+        loadEmails().then(function() { $('emails').textContent = 'hide emails'; }).catch(function(e) { msg(e.message, true); });
+    });
+    $('copySitting').addEventListener('input', copyLinks);
+    $('xContacts').addEventListener('click', function(e) {
+        e.preventDefault();
+        var no = copySitting();
+        call('contacts?sitting=' + no).then(function(d) {
+            var lines = [['name', 'email', 'joined', 'touched', 'column', 'row', 'has claim code'].map(csvCell).join(',')];
+            d.contacts.forEach(function(c) { lines.push([c.name, c.email, when(c.joinedAt), when(c.touchedAt), c.col, c.row, c.hasCode ? 'yes' : 'no'].map(csvCell).join(',')); });
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }));
+            a.download = 'miro-contacts-sitting-' + no + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(function() { URL.revokeObjectURL(a.href); }, 4000);
+            msg('Contact list for sitting ' + no + ' downloaded. It holds private emails.');
+        }).catch(function(err) { msg(err.message, true); });
+    });
+    function checkCode() {
+        var box = $('found'); box.textContent = '';
+        var code = $('code').value.trim(); if (!code) return;
+        call('verify', { code: code }).then(function(d) {
+            var m = d.match;
+            if (!m) { box.textContent = 'No co-author holds that code.'; return; }
+            var add = function(k, v, href) {
+                if (v === null || v === undefined || v === '') return;
+                var line = document.createElement('div'), b = document.createElement('b');
+                if (href) { var a = document.createElement('a'); a.href = href; a.textContent = v; b.appendChild(a); } else b.textContent = v;
+                line.appendChild(document.createTextNode(k + ' · ')); line.appendChild(b); box.appendChild(line);
+            };
+            add('this code belongs to', m.name); add('sitting', String(m.sitting));
+            add('touch', m.col === null ? 'joined, no touch yet' : 'column ' + m.col + ', row ' + m.row);
+            add('placed', when(m.touchedAt)); add('joined', when(m.joinedAt)); add('email', m.email, m.email ? 'mailto:' + m.email : null);
+        }).catch(function(e) { box.textContent = e.message; });
+    }
+    $('checkCode').addEventListener('click', checkCode);
+    $('code').addEventListener('keydown', function(e) { if (e.key === 'Enter') checkCode(); });
     twice($('close'), 'close this sitting', 'really close it?', function() {
         call('close', { nextTitle: $('nextTitle').value }).then(function(d) { msg('Sitting ' + d.closed + ' is closed and kept. Sitting ' + d.sitting + ' is open.'); $('nextTitle').value = ''; refresh(); }).catch(function(e) { msg(e.message, true); });
     });
