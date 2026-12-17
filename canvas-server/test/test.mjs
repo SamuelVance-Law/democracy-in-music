@@ -79,6 +79,10 @@ await t('a claim code proves a mark: the keeper can check it, however it is type
 await t('the public manifest carries each fingerprint, so a kept copy can settle a claim without the server', async () => {
   const m = await get('/export/manifest'); const me = m.contributors.find(x => x.name === 'Private Person');
   eq(me.proof, await proofOf(oneCode)); eq('email' in me, false, 'no email key'); });
+await t('a fingerprint copied from the public manifest is refused, in this sitting or a later one', async () => {
+  const stolen = (await get('/export/manifest')).contributors.find(x => x.name === 'Private Person').proof;
+  const id = cid(); const c = await open(id); c.send({ t: 'join', cid: id, name: 'Copycat', email: 'copy@example.org', proof: stolen }); eq((await c.next('error')).code, 'proof');
+  eq((await get('/registry')).names.some(n => n.name === 'Copycat'), false, 'not added'); eq((await admin('verify', { code: oneCode })).match.name, 'Private Person', 'the code still means one person'); c.close(); });
 await t('before touching, the same browser may correct its name and email; after touching they are settled', async () => {
   const id = cid(); const c = await joined('Typo Persn', id, 'typo@exmaple.org');
   const d = await joined('Typo Person', id, 'typo@example.org'); eq(d.you.name, 'Typo Person');
@@ -107,6 +111,7 @@ await t('closing archives the sitting and opens an empty one where everyone may 
   const old = await get('/sitting/' + before.sitting); eq(old.grid, before.grid, 'archived terrain'); eq(old.title, 'First Sitting'); eq(old.names.includes('One'), true, 'archived names');
   const kept = await get('/export/manifest?sitting=' + before.sitting); eq(kept.session.sitting, before.sitting); eq(kept.session.closedAt !== null, true); eq(kept.contributors.some(x => x.name === 'Private Person' && x.col === 30), true, 'closed manifest');
   eq((await keeper('contacts?sitting=' + before.sitting)).contacts.some(x => x.email === 'Secret.Address@Example.org'), true, 'closed contacts'); eq((await admin('verify', { code: oneCode })).match.sitting, before.sitting, 'code still good after closing');
+  const thief = cid(); const w = await open(thief); w.send({ t: 'join', cid: thief, name: 'Copycat', email: 'copy@example.org', proof: await proofOf(oneCode) }); eq((await w.next('error')).code, 'proof', 'copied into a later sitting'); w.close();
   const c = await joined('One', oneId); eq(c.you.touched, false); c.send({ t: 'touch', col: 1, row: 1 }); await c.next('placed'); c.close(); });
 await t(LOAD + ' people join at once from one network: the hourly limit holds and the rest each place one touch', async () => {
   // Everyone here shares one address, so the limit (40 an hour unless JOINS_PER_HOUR is set) applies.
